@@ -17,7 +17,7 @@ development and is documented at the end.
 ## Quick start (Docker Compose)
 
 ```bash
-git clone https://github.com/bulletproofsoftware-ai/bulletproof-markdown-for-agents.git
+git clone https://github.com/BulletproofSoftwareAI/bulletproof-markdown-for-agents.git
 cd bulletproof-markdown-for-agents
 docker compose up -d --build
 ```
