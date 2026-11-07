@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+venv/
+.venv/
+.env
+.git
+docs/
+tests/
+tools/
+DEPLOYMENT.md
+requirements-dev.txt
+pytest.ini
+.pytest_cache/
+**/__pycache__

@@ -1,0 +1,5 @@
+# Test-only dependencies. Deliberately NOT in app/requirements.txt so they
+# never enter the container image.
+pytest==9.1.1
+pytest-asyncio==1.4.0
+respx==0.22.0

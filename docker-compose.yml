@@ -1,0 +1,113 @@
+services:
+  markdown-converter:
+    build: .
+    # Name the built image, so `docker compose up -d --build` and a manual
+    # `docker build -t markdown-for-agents:local .` produce and run the same tag
+    # (without this, compose names it after the checkout directory).
+    image: markdown-for-agents:local
+    container_name: markdown-for-agents
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    restart: unless-stopped
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      # Sidecar mode: point to your origin app. It must have a public address:
+      # private, loopback and compose-network backends are refused (403).
+      # ORIGIN_BACKEND: "https://origin.example.com"
+      #
+      # Or leave unset and pass X-Original-URL from nginx
+      MAX_HTML_BYTES: "5000000"
+      CONTENT_SIGNAL: "ai-train=yes, search=yes, ai-input=yes"
+      REQUEST_TIMEOUT: "15"
+      # Playwright fallback for SPAs and JS-heavy pages
+      PLAYWRIGHT_ENABLED: "true"
+      PLAYWRIGHT_TIMEOUT: "20000"
+      # Token threshold below which trafilatura output is considered empty
+      MIN_CONTENT_TOKENS: "30"
+      #
+      # --- Prompt-injection detection (Stage 2) ---
+      # NOTE: "on" is truthy. The truthy set is (true|1|yes|on|enabled) —
+      # see env_flag() in app/main.py. Getting this wrong once shipped the
+      # whole feature silently disabled (F-C2).
+      INJECTION_DETECTION: "on"
+      INJECTION_ENVELOPE: "on"
+      # Comma-separated hosts you own whose output must stay unscanned and
+      # unwrapped (e.g. "docs.example.com,www.docs.example.com"). Empty here because the
+      # committed default must fail CLOSED — an accidental deploy of this file
+      # scans everything rather than trusting something it should not.
+      # Set it per host in a compose override, not in this file.
+      INJECTION_TRUSTED_HOSTS: ""
+      INJECTION_BLOCK_THRESHOLD: "70"
+      INJECTION_ANNOTATE_THRESHOLD: "25"
+      INJECTION_MAX_SCAN_BYTES: "1000000"
+      # OD-10: no CommonMark parse above this (fail closed: images escaped),
+      # and a scan exceeding the timeout is blocked (403 scan_timeout).
+      INJECTION_PARSE_MAX_CHARS: "250000"
+      INJECTION_SCAN_TIMEOUT: "5.0"
+      # Uncalibrated threshold — do NOT enable without running
+      # tools/build_corpus.py and calibrating first (architecture §5).
+      INJECTION_CLASSIFIER: "off"
+      INJECTION_CLASSIFIER_TIMEOUT: "3.0"
+      INJECTION_CLASSIFIER_THRESHOLD: "0.72"
+      # The Ollama endpoint as seen from inside the container (here: a compose
+      # network gateway). Only used when INJECTION_CLASSIFIER is on.
+      OLLAMA_BASE_URL: "http://172.19.0.1:11434"
+      # Byte-bound the cache: 1000 x 5 MB against the 2 G limit below is an
+      # OOM, and `restart: unless-stopped` turns that into a flap.
+      CACHE_MAX_BYTES: "64000000"
+      #
+      # --- Document conversion: PDF/DOCX/PPTX/XLSX (docs/markitdown-spec.md §4.1)
+      # Kill switch. "off" is fail-closed (documents get the old 415) and needs
+      # no authorisation. Documents are also off whenever INJECTION_DETECTION
+      # is off: a document is never converted unless it is scanned (HL-2).
+      DOC_CONVERSION: "on"
+      # Download cap after Content-Encoding is decoded.
+      MAX_DOC_BYTES: "20000000"
+      # OOXML zip pre-check: entries, total declared size, compression ratio.
+      DOC_ZIP_MAX_ENTRIES: "2000"
+      DOC_ZIP_MAX_UNCOMPRESSED_BYTES: "100000000"
+      DOC_ZIP_MAX_RATIO: "100"
+      # Wall clock per conversion child (SIGKILL + reap on expiry -> 504).
+      DOC_CONVERT_TIMEOUT: "45.0"
+      # Live conversion children; admission allows this + 2 bodies in memory.
+      DOC_CONVERT_CONCURRENCY: "2"
+      # Max wait for a conversion slot before 503 + Retry-After: 5.
+      DOC_QUEUE_TIMEOUT: "10.0"
+      # RLIMIT_DATA per child; must cover the post-import VmData (docs/DEPLOYMENT.md).
+      DOC_CONVERT_MEMORY_MB: "512"
+      # Output cap; clamped to 2 x INJECTION_MAX_SCAN_BYTES (413, never `truncated`).
+      DOC_MAX_OUTPUT_BYTES: "2000000"
+    # CISO condition 13: journald driver + stdout instead of bind-mounting
+    # /dev/log. A journald-reading SIEM sees the same SYSLOG_IDENTIFIER without granting a
+    # container that processes hostile input write access to the host journal.
+    logging:
+      driver: journald
+      options:
+        tag: mfa-injection
+    # Chromium needs /dev/shm
+    shm_size: "256m"
+    # MID-C9 (CISO markitdown addendum): bound fork bombs and forbid privilege
+    # gain (setuid, file capabilities) for every process in the container.
+    # Threads count toward the limit (Chromium is the largest consumer).
+    pids_limit: 512
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8090/health').raise_for_status()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          # OD-MID-4 A: uvicorn + Chromium + 2 conversion children at 512 MB.
+          # Precondition: `free -m` shows >= 1.5 GB headroom on the host; a
+          # short host uses OD-MID-4 B (1536M, concurrency 1) via its override.
+          memory: 2G
+          cpus: "1.5"
+          # Must equal pids_limit above: compose refuses distinct values.
+          pids: 512

@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+.pytest_cache/
+.venv312/
+.env.*
+!.env.example
+.venv*/
+# Left behind by an interrupted golden-master run (tests/test_golden_master.py)
+tests/golden/.replay.json
