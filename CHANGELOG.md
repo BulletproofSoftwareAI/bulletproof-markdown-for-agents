@@ -5,6 +5,19 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
+## Unreleased
+
+### Security
+- **Playwright render: popups no longer bypass the SSRF guard.** The request route and the
+  WebSocket refusal were installed on the rendered page only, so a page that called
+  `window.open()` got a second page whose requests Chromium resolved and dialled itself,
+  past `validate_url_async` and the pinned client (loopback, RFC 1918 and metadata addresses
+  included). The guard is now installed on a per-render browser context, any extra page the
+  context emits is closed, and the context is closed when the render ends.
+  `tests/test_playwright_popup_integration.py` drives a real Chromium against a loopback
+  listener (skipped when no browser is installed) and includes a canary showing that the
+  page-level guard alone lets the popup through.
+
 ## 1.1.3 — 2026-11-05
 
 ### Security

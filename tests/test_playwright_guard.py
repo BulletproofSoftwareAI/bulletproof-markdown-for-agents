@@ -222,7 +222,7 @@ def test_no_client_aborts(app_factory):
     assert route.aborted == "blockedbyclient"
 
 
-# ------------------------------------------------- context, WebSockets, SW
+# ------------------------------------------- context, WebSockets, SW, popups
 
 
 class _WS:
@@ -240,16 +240,9 @@ class _WS:
 
 
 class _Page:
-    def __init__(self):
-        self.url = "https://a.tld/"
-        self.ws_routes = []
-        self.routes = []
-
-    async def route(self, pattern, handler):
-        self.routes.append(pattern)
-
-    async def route_web_socket(self, pattern, handler):
-        self.ws_routes.append((pattern, handler))
+    def __init__(self, url="https://a.tld/"):
+        self.url = url
+        self.closed = False
 
     async def goto(self, *_a, **_k):
         return None
@@ -261,17 +254,47 @@ class _Page:
         return "<html></html>"
 
     async def close(self):
-        return None
+        self.closed = True
+
+
+class _Context:
+    def __init__(self):
+        self.page = _Page()
+        self.routes = []
+        self.ws_routes = []
+        self.handlers = {}
+        self.pages_before_handler = None
+        self.closed = False
+
+    async def route(self, pattern, handler):
+        self.routes.append((pattern, handler))
+
+    async def route_web_socket(self, pattern, handler):
+        self.ws_routes.append((pattern, handler))
+
+    async def new_page(self, **_k):
+        # The guard must already be on the context when the page is created.
+        self.guard_installed_first = bool(self.routes) and bool(self.ws_routes)
+        return self.page
+
+    def on(self, event, handler):
+        self.handlers[event] = handler
+
+    async def close(self):
+        self.closed = True
 
 
 class _Browser:
+    """Fails the test if the render path goes back to a bare ``new_page``:
+    page-level routes do not cover popups (security review 2026-11-10, H9)."""
+
     def __init__(self):
-        self.page = _Page()
+        self.context = _Context()
         self.kwargs = None
 
-    async def new_page(self, **kwargs):
+    async def new_context(self, **kwargs):
         self.kwargs = kwargs
-        return self.page
+        return self.context
 
 
 def test_render_blocks_service_workers_and_websockets(app_factory):
@@ -280,20 +303,58 @@ def test_render_blocks_service_workers_and_websockets(app_factory):
     result = asyncio.run(main._render_with_playwright_inner(browser, "https://a.tld/"))
     assert result == ("<html></html>", "https://a.tld/")
     assert browser.kwargs["service_workers"] == "block"
-    assert browser.page.routes == ["**/*"]
-    assert [p for p, _ in browser.page.ws_routes] == ["**/*"]
+    ctx = browser.context
+    assert ctx.routes == [("**/*", main._block_internal_requests)]
+    assert [p for p, _ in ctx.ws_routes] == ["**/*"]
+    assert ctx.guard_installed_first is True
+    assert ctx.closed is True
     ws = _WS()
-    asyncio.run(browser.page.ws_routes[0][1](ws))
+    asyncio.run(ctx.ws_routes[0][1](ws))
     assert ws.closed is True
     assert ws.connected is False
+
+
+def test_render_closes_popups(app_factory):
+    """H9: any extra page the context emits is closed, never rendered."""
+    main, _ = app_factory()
+    browser = _Browser()
+    asyncio.run(main._render_with_playwright_inner(browser, "https://a.tld/"))
+    handler = browser.context.handlers["page"]
+    popup = _Page(url="http://127.0.0.1:8090/health")
+    asyncio.run(handler(popup))
+    assert popup.closed is True
+    # The page being rendered is not treated as a popup.
+    assert browser.context.page.closed is False
+
+
+def test_popup_close_failure_is_swallowed(app_factory):
+    main, _ = app_factory()
+
+    class _Gone(_Page):
+        async def close(self):
+            raise RuntimeError("Target closed")
+
+    asyncio.run(main._close_extra_page(_Gone()))
 
 
 def test_render_fails_closed_when_websocket_guard_cannot_install(app_factory):
     main, _ = app_factory()
 
-    class _OldPage(_Page):
+    class _OldContext(_Context):
         route_web_socket = None
 
     browser = _Browser()
-    browser.page = _OldPage()
+    browser.context = _OldContext()
     assert asyncio.run(main._render_with_playwright_inner(browser, "https://a.tld/")) is None
+    assert browser.context.closed is True
+
+
+def test_render_fails_closed_without_browser_contexts(app_factory):
+    """A browser object that cannot give an isolated context renders nothing."""
+    main, _ = app_factory()
+
+    class _NoContext:
+        async def new_page(self, **_k):
+            raise AssertionError("page-level guard must not be used")
+
+    assert asyncio.run(main._render_with_playwright_inner(_NoContext(), "https://a.tld/")) is None
