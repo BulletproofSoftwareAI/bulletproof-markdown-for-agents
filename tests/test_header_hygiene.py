@@ -119,7 +119,7 @@ def test_playwright_logs_sanitize_url(app_factory, caplog):
             raise AssertionError("blocked sub-resource must not continue")
 
     class _Browser:
-        async def new_page(self, **kwargs):
+        async def new_context(self, **kwargs):
             raise RuntimeError("navigation failed at https://a.tld/\nFAKE forged")
 
     with caplog.at_level(logging.INFO, logger="mfa"):

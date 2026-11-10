@@ -212,12 +212,34 @@ class _FakePage:
         return None
 
 
+class _FakeContext:
+    """The render guard is installed on the context (H9), not the page."""
+
+    def __init__(self, page):
+        self._page = page
+
+    async def route(self, *_a, **_k):
+        return None
+
+    async def route_web_socket(self, *_a, **_k):
+        return None
+
+    async def new_page(self, **_k):
+        return self._page
+
+    def on(self, *_a, **_k):
+        return None
+
+    async def close(self):
+        return None
+
+
 class _FakeBrowser:
     def __init__(self, final_url: str, html: str):
         self._page = _FakePage(final_url, html)
 
-    async def new_page(self, **_k):
-        return self._page
+    async def new_context(self, **_k):
+        return _FakeContext(self._page)
 
 
 def _install_fake_browser(monkeypatch, main, final_url: str, html: str):

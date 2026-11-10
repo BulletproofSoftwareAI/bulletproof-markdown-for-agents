@@ -1302,6 +1302,17 @@ async def _refuse_web_socket(ws):
     await ws.close()
 
 
+async def _close_extra_page(page):
+    """H9: a popup (window.open, target=_blank) is a second page. Only the
+    page being rendered may exist in the context; close anything else."""
+    try:
+        log.warning("Playwright popup blocked: %s",
+                    inj.sanitize_log_value(getattr(page, "url", "") or ""))
+        await page.close()
+    except Exception as exc:
+        log.debug("Closing Playwright popup failed: %s", exc)
+
+
 # --- G5 FIX: Limit concurrent Playwright renders to prevent OOM ---
 _playwright_semaphore = asyncio.Semaphore(3)
 
@@ -1322,17 +1333,22 @@ async def render_with_playwright(url: str) -> tuple[str, str] | None:
 
 async def _render_with_playwright_inner(browser, url: str) -> tuple[str, str] | None:
     """Inner render logic, called under the concurrency semaphore."""
-    page = None
+    context = None
     try:
-        page = await browser.new_page(
+        # H9: the guard lives on the CONTEXT. page.route covers one page, so a
+        # popup's requests were resolved and dialled by Chromium itself.
+        context = await browser.new_context(
             user_agent="MarkdownForAgents/1.0 (Playwright)",
-            # B-4: service-worker fetches bypass page.route.
+            # B-4: service-worker fetches bypass request routing.
             service_workers="block",
         )
         # G3 FIX: Block sub-resource requests to internal IPs
-        await page.route("**/*", _block_internal_requests)
-        # B-4: WebSockets bypass page.route; refuse them all.
-        await page.route_web_socket("**/*", _refuse_web_socket)
+        await context.route("**/*", _block_internal_requests)
+        # B-4: WebSockets bypass request routing; refuse them all.
+        await context.route_web_socket("**/*", _refuse_web_socket)
+        page = await context.new_page()
+        # H9: registered after our own page exists, so it only sees popups.
+        context.on("page", _close_extra_page)
         await page.goto(url, wait_until="networkidle", timeout=PLAYWRIGHT_TIMEOUT)
         # Wait a beat for late-binding JS frameworks
         await page.wait_for_timeout(1000)
@@ -1345,8 +1361,9 @@ async def _render_with_playwright_inner(browser, url: str) -> tuple[str, str] | 
                     inj.sanitize_log_value(str(exc)))
         return None
     finally:
-        if page:
-            await page.close()
+        if context:
+            # Closes the rendered page and any popup still open.
+            await context.close()
 
 
 def is_url(path: str) -> bool:
