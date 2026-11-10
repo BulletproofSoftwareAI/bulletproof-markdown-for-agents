@@ -5,7 +5,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
-## Unreleased
+## 1.1.4 — 2026-11-10
+
+One fix from the 2026-11-10 org security review. No dependency changed, so the 2026-11-05
+image SBOM still describes the lock.
 
 ### Security
 - **Playwright render: popups no longer bypass the SSRF guard.** The request route and the
@@ -17,6 +20,23 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
   `tests/test_playwright_popup_integration.py` drives a real Chromium against a loopback
   listener (skipped when no browser is installed) and includes a canary showing that the
   page-level guard alone lets the popup through.
+
+### Changed
+- A page that opens a popup while being rendered now has the popup closed, with a
+  `Playwright popup blocked` warning in the log. The conversion of the page itself goes on.
+  Only the Playwright render path is affected.
+
+### Tests
+- `tests/test_playwright_guard.py`, `tests/test_redirect_trust.py` and
+  `tests/test_header_hygiene.py` follow the move from the page to the browser context.
+
+### CI
+- The CodeQL workflow first asks whether the repository is private. While it is (and the
+  repository variable `CODEQL_ON_PRIVATE` is not `true`) the analysis is skipped instead of
+  failing at the upload.
+
+### Documentation
+- Repository links (SECURITY.md, INSTALL) point at the `BulletproofSoftwareAI` organization.
 
 ## 1.1.3 — 2026-11-05
 
