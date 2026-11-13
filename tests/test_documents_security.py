@@ -185,8 +185,8 @@ def test_document_detector_error_fails_closed(app_factory, mock_origin, monkeypa
 
 
 def test_document_log_line_has_no_content(app_factory, mock_origin, caplog):
-    """MID-C10: asserted on the `doc` line only (the pre-existing `Fetching`
-    line logs the sanitised URL by design)."""
+    """MID-C10: asserted on the `doc` line only (the `Fetching` line carries
+    the host; see tests/test_url_log_privacy.py)."""
     _main, client = app_factory()
     url = "https://example.org/URLMARKER/report.pdf"
     mock_origin.get(url).mock(side_effect=lambda request: document_response(
