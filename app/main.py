@@ -158,6 +158,9 @@ def _split_streams(logger: logging.Logger, formatter: logging.Formatter) -> None
 _split_streams(logging.getLogger(),
                logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
 logging.getLogger().setLevel(logging.INFO)
+# httpx logs "HTTP Request: GET <full URL>" at INFO for every fetch. Caller
+# URLs can carry credentials in the query string, so keep that line out.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 # uvicorn configures its loggers before importing this module; its "default"
 # handler writes INFO to stderr. Keep each handler's formatter, split streams.
 for _name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
@@ -2088,7 +2091,11 @@ async def convert(request: Request, path: str):
             resp.headers["X-Injection-Detection"] = "bypassed"
         return resp
 
-    log.info("Fetching %s (try_native=%s)", inj.sanitize_log_value(origin_url), try_native)
+    # Host and fingerprint only: this line runs for every fetch, documents
+    # included, and a caller URL can carry a credential in its query string.
+    log.info("Fetching host=%s urlhash=%s (try_native=%s)",
+             inj.sanitize_log_value(trust_host(origin_url)),
+             inj.url_fingerprint(origin_url), try_native)
 
     client = _http_client
     if client is None:
