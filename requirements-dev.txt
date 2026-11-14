@@ -1,5 +1,7 @@
 # Test-only dependencies. Deliberately NOT in app/requirements.txt so they
 # never enter the container image.
+# GitHub reads this file and app/requirements.txt in one dependency-graph job
+# ("pip in /."), so a change to app/requirements.txt alone can leave that job stale.
 pytest==9.1.1
 pytest-asyncio==1.4.0
 respx==0.22.0
