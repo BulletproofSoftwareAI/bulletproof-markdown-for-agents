@@ -5,4 +5,4 @@ markdown-for-agents/1.0` response header is a separate, stable
 response-format identifier and does not track this number.
 """
 
-__version__ = "1.1.4"
+__version__ = "1.1.5"

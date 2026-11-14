@@ -5,6 +5,38 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
+## 1.1.5 — 2026-11-14
+
+One fix from the 2026-11-13 Low-findings triage (row 13). No dependency changed, so the
+2026-11-05 image SBOM still describes the lock.
+
+### Security
+- **Triage row 13: the per-fetch log lines no longer carry the caller's URL.** Every fetch,
+  document requests included, wrote the full URL to the log twice: the `Fetching` line on the
+  `mfa` logger and httpx's own `HTTP Request: GET <url>` line. The `Fetching` line now logs
+  `host=<host> urlhash=<fingerprint>`, and the `httpx` logger is set to WARNING.
+  `tests/test_url_log_privacy.py` covers the HTML fetch, the document fetch and the httpx
+  lines.
+
+### Changed
+- The `Fetching` log line changes from `Fetching <percent-encoded URL> (try_native=…)` to
+  `Fetching host=<host> urlhash=<16 hex> (try_native=…)`. Anything that parses the old line
+  for the URL will stop matching. `urlhash` is the same fingerprint the `doc` and
+  `mfa-injection` lines carry, so lines for one request can still be joined.
+- httpx's `HTTP Request: …` INFO lines no longer appear in the container log. httpx warnings
+  and errors still do.
+
+### Known limitations
+- The `mfa-injection` scan line still carries `url=` (percent-encoded, 512 characters) for
+  any response that scores 10 or more, documents included. That is the documented SIEM
+  format (`docs/design/injection-detection-architecture.md`).
+- Other `mfa` lines on the HTML path still log the sanitised URL in non-routine cases:
+  native markdown served, Playwright fallback and render failures, no conversion output,
+  detector errors.
+
+### Documentation
+- `docs/markitdown-spec.md` REQ-MID-018 says what the `Fetching` line logs now.
+
 ## 1.1.4 — 2026-11-10
 
 One fix from the 2026-11-10 org security review. No dependency changed, so the 2026-11-05
