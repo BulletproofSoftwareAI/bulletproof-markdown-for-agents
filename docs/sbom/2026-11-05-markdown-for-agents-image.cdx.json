@@ -478,9 +478,9 @@
         }
       ],
       "name": "opentelemetry-api",
-      "purl": "pkg:pypi/opentelemetry-api@1.45.1",
+      "purl": "pkg:pypi/opentelemetry-api@1.45.2",
       "type": "library",
-      "version": "1.45.1"
+      "version": "1.45.2"
     },
     {
       "licenses": [
@@ -777,9 +777,9 @@
         }
       ],
       "name": "soupsieve",
-      "purl": "pkg:pypi/soupsieve@2.10",
+      "purl": "pkg:pypi/soupsieve@3.0.4",
       "type": "library",
-      "version": "2.10"
+      "version": "3.0.4"
     },
     {
       "licenses": [
