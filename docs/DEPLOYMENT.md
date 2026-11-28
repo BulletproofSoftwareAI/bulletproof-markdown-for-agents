@@ -2,7 +2,8 @@
 
 The service is a single container. `docker-compose.yml` is the reference
 deployment: loopback-only port `127.0.0.1:8090`, non-root user, `pids_limit`,
-`no-new-privileges`, a 2 GB memory limit and the journald log driver.
+`no-new-privileges`, a 2 GB memory limit and the rotated `json-file` log driver
+(journald through `compose.journald.yaml`).
 
 ## Build
 
@@ -23,11 +24,21 @@ arm64 macOS and inside the arm64 Linux image. Building by hand
     docker compose up -d          # or `docker compose up -d --build` to build and start in one step
     curl -s http://127.0.0.1:8090/health
 
-- **Log driver.** The compose file uses `logging: driver: journald` with the
-  tag `mfa-injection`, so injection verdicts reach the host journal (and any
-  SIEM reading it) without giving the container the journal socket. On a host
-  without systemd-journald (Docker Desktop, for example) override it in a
-  `docker-compose.override.yml` with `logging: { driver: json-file }`.
+- **Port.** `127.0.0.1:8090` is this repo's row in the suite's shared
+  [port table](https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/PORTS.md).
+  Move the host side with `MFA_PORT=<port>` (shell or a `.env` file next to
+  `docker-compose.yml`); the container always listens on 8090.
+- **Log driver.** The base compose file uses `json-file` with rotation
+  (`max-size: 10m`, `max-file: 5`), which every Docker host has, Docker
+  Desktop included. A Linux host whose SIEM reads the journal adds
+  `compose.journald.yaml` to every compose call:
+  `docker compose -f docker-compose.yml -f compose.journald.yaml up -d`. It
+  sets `logging: driver: journald` with the tag `mfa-injection`, so injection
+  verdicts reach the host journal (and the SIEM) without giving the container
+  the journal socket. **Upgrading a journald host from 1.1.5 or earlier:** add
+  `-f compose.journald.yaml` to your deploy commands before you pull this
+  version, or the container starts logging to json-file and the journal (and
+  any SIEM rule on `mfa-injection`) goes quiet.
 - **Per-host settings** (`INJECTION_TRUSTED_HOSTS`, `OLLAMA_BASE_URL`, a
   smaller memory profile) belong in a compose override file next to
   `docker-compose.yml`, not in the base file. See `.env.example` and `docs/CONFIGURATION.md`.

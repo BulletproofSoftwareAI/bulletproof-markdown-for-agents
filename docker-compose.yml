@@ -13,7 +13,9 @@ services:
       - 1.1.1.1
       - 8.8.8.8
     ports:
-      - "127.0.0.1:8090:8090"
+      # Host port: 8090 by default (the suite port table; docs/DEPLOYMENT.md, Run).
+      # Move it with MFA_PORT=<port> in the shell or in a .env file next to this file.
+      - "127.0.0.1:${MFA_PORT:-8090}:8090"
     environment:
       # Sidecar mode: point to your origin app. It must have a public address:
       # private, loopback and compose-network backends are refused (403).
@@ -81,13 +83,17 @@ services:
       DOC_CONVERT_MEMORY_MB: "512"
       # Output cap; clamped to 2 x INJECTION_MAX_SCAN_BYTES (413, never `truncated`).
       DOC_MAX_OUTPUT_BYTES: "2000000"
-    # CISO condition 13: journald driver + stdout instead of bind-mounting
-    # /dev/log. A journald-reading SIEM sees the same SYSLOG_IDENTIFIER without granting a
-    # container that processes hostile input write access to the host journal.
+    # Default log driver: json-file with rotation, which every Docker host has.
+    # Docker Desktop (macOS, Windows) has no journald, and the journald driver
+    # refuses to start the container there. Linux hosts that feed a SIEM from
+    # the journal (CISO condition 13: journald + stdout, never a bind-mounted
+    # /dev/log) add the override file:
+    #   docker compose -f docker-compose.yml -f compose.journald.yaml up -d
     logging:
-      driver: journald
+      driver: json-file
       options:
-        tag: mfa-injection
+        max-size: "10m"
+        max-file: "5"
     # Chromium needs /dev/shm
     shm_size: "256m"
     # MID-C9 (CISO markitdown addendum): bound fork bombs and forbid privilege

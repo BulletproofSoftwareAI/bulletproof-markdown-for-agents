@@ -5,9 +5,9 @@ uses when the variable is unset; `docker-compose.yml` sets most of them
 explicitly (the compose value is shown where it differs). Put per-host values
 in a compose override file (`docker-compose.override.yml`) rather than editing
 the base file; `.env.example` lists the ones you are most likely to change.
-Compose does not read `.env.example` or a `.env` file for this service (the
-compose file has no variable interpolation), so copy values into the override's
-`environment:` block.
+Compose does not pass `.env.example` or a `.env` file to this service (the only
+interpolated value in the compose file is the host port, `MFA_PORT`), so copy
+values into the override's `environment:` block.
 
 Boolean flags accept `true`, `1`, `yes`, `on` or `enabled` (case-insensitive);
 anything else is off. Numeric timeouts must be finite and greater than zero
