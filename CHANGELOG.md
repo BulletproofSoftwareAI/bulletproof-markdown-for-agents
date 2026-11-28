@@ -5,7 +5,7 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
-## Unreleased
+## 1.1.6 — 2026-11-28 the default compose file starts on Docker Desktop
 
 ### Changed
 - **The default compose file now starts on Docker Desktop.** `docker-compose.yml` logs with
@@ -16,6 +16,14 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
   this version (docs/DEPLOYMENT.md, Log driver).
 - The host port is `${MFA_PORT:-8090}`: 8090 stays the default (the suite's shared port
   table), and `MFA_PORT` moves it without an override file.
+
+### Security
+- `soupsieve` 3.0.4 -> 4.1 (CVE-2026-126190, HIGH; fixed in 4.0), a dependency of
+  `beautifulsoup4`. The image-risk check of the 1.1.6 image blocked on it. 4.1 was uploaded to
+  PyPI 2026-11-10, which clears the 14-day minimum (4.1.1 and later do not yet).
+  `app/requirements.in` now sets the floor `soupsieve>=4.0.0`; `app/requirements.txt` is
+  regenerated with the command in its header, and the image SBOM
+  (`docs/sbom/2026-11-05-markdown-for-agents-image.cdx.json`) lists soupsieve 4.1.
 
 ## 1.1.5 — 2026-11-14
 

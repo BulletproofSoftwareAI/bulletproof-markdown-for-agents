@@ -32,7 +32,7 @@ network. Confirm it is healthy:
 
 ```bash
 curl http://localhost:8090/health
-# {"status":"ok","version":"1.1.5","playwright":"active", ... }  (full field list in the README)
+# {"status":"ok","version":"1.1.6","playwright":"active", ... }  (full field list in the README)
 ```
 
 Convert your first page:
