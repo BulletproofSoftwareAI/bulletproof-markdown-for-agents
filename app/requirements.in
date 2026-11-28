@@ -30,3 +30,5 @@ pillow>=13.0.0
 # MID-C1: seccomp binding for the document worker sandbox (pure-ctypes wheel over the
 # image's libseccomp.so.2; hash-locked like everything else).
 pyseccomp==0.1.2
+# Floor: soupsieve <4.0.0 carries CVE-2026-126190 (HIGH; found by the image-risk check of 1.1.6, 2026-11-28).
+soupsieve>=4.0.0

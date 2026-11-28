@@ -777,9 +777,9 @@
         }
       ],
       "name": "soupsieve",
-      "purl": "pkg:pypi/soupsieve@3.0.4",
+      "purl": "pkg:pypi/soupsieve@4.1",
       "type": "library",
-      "version": "3.0.4"
+      "version": "4.1"
     },
     {
       "licenses": [
