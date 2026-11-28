@@ -24,7 +24,9 @@ document, and returns it as Markdown:
   IPv4-mapped/6to4/NAT64 wrappers) and dials only the validated address, so
   redirects and DNS rebinding cannot reach internal services.
 
-The service listens on `127.0.0.1:8090` by default (loopback only).
+The service listens on `127.0.0.1:8090` by default (loopback only). Port 8090
+is this repo's row in the suite's shared [port table](https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/PORTS.md); move it
+with `MFA_PORT=<port> docker compose up -d`.
 
 ## Run it
 
@@ -39,8 +41,11 @@ Compose builds the image itself (`build: .`) and tags it
 separate `docker build` step; if you do build by hand, use that tag. The image
 builds on amd64 and arm64 from the same hash lock.
 
-`docker-compose.yml` uses the journald log driver; on a host without journald
-(Docker Desktop) override it. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+`docker-compose.yml` logs with Docker's `json-file` driver (rotated, 5 x 10 MB),
+so the commands above work on Docker Desktop (macOS, Windows) and on Linux.
+A Linux host that feeds a SIEM from the journal adds the journald override:
+`docker compose -f docker-compose.yml -f compose.journald.yaml up -d --build`.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Request modes
 

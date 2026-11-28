@@ -5,6 +5,18 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
+## Unreleased
+
+### Changed
+- **The default compose file now starts on Docker Desktop.** `docker-compose.yml` logs with
+  the `json-file` driver (rotated, 5 x 10 MB) instead of `journald`, which Docker Desktop on
+  macOS and Windows does not have, so `docker compose up -d --build` failed there. journald
+  moves to the opt-in override `compose.journald.yaml` (same tag, `mfa-injection`).
+  **Journald hosts:** add `-f compose.journald.yaml` to every compose call before you deploy
+  this version (docs/DEPLOYMENT.md, Log driver).
+- The host port is `${MFA_PORT:-8090}`: 8090 stays the default (the suite's shared port
+  table), and `MFA_PORT` moves it without an override file.
+
 ## 1.1.5 — 2026-11-14
 
 One fix from the 2026-11-13 Low-findings triage (row 13). No dependency changed, so the

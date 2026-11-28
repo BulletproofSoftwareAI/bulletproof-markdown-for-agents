@@ -1,0 +1,16 @@
+# Linux hosts with systemd-journald: send the container's stdout and stderr to
+# the host journal under SYSLOG_IDENTIFIER mfa-injection (CISO condition 13), so
+# a journald-reading SIEM sees the injection verdicts without the container
+# getting write access to the journal socket. Not for Docker Desktop, which has
+# no journald.
+#
+#   docker compose -f docker-compose.yml -f compose.journald.yaml up -d --build
+#
+# Pass `-f compose.journald.yaml` to every compose call on such a host, next to
+# any per-host override file you already use.
+services:
+  markdown-converter:
+    logging: !override
+      driver: journald
+      options:
+        tag: mfa-injection
