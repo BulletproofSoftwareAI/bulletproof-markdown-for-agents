@@ -53,8 +53,9 @@ curl http://localhost:8090/https://example.com/
 
 ## Configuration
 
-All configuration is via environment variables set in `docker-compose.yml`. Defaults
-in the compose file:
+All configuration is via environment variables. `docker-compose.yml` sets the defaults;
+put your own values in a `docker-compose.override.yml` (below). Defaults in the
+compose file:
 
 | Var | Compose default | Purpose |
 |-----|-----------------|---------|

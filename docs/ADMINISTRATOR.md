@@ -51,8 +51,9 @@ threat. Defenses (all in `app/main.py`):
 - **Playwright sub-resource filtering**: every request Chromium makes while rendering
   is intercepted and validated with the same rules; internal targets are aborted.
 - **Rate limiting**: per-client-IP sliding window (429 on exceed).
-- **Response discipline**: non-200 upstream statuses and non-HTML content types are
-  never proxied verbatim; the client gets a generic error. YAML frontmatter values are
+- **Response discipline**: non-200 upstream statuses and content types other than HTML
+  and the four allowed document types are never proxied verbatim; the client gets a
+  generic error. YAML frontmatter values are
   sanitized to prevent frontmatter injection.
 
 ### Operator responsibilities
@@ -118,8 +119,9 @@ every 30 s; the image has no `HEALTHCHECK` of its own.
 
 ### Metrics
 
-`GET /stats` exposes request counts, cache hit rate, error count, average latency, and
-cache occupancy. Scrape it on an interval or wire it into your monitoring. Metrics are
+`GET /stats` exposes request counts, cache hit rate, error count, average latency,
+cache occupancy, and the injection (`injection_*`, `detector_errors`,
+`classifier_errors`) and document (`doc_*`) counters listed in the README. Scrape it on an interval or wire it into your monitoring. Metrics are
 in-process and reset on restart.
 
 ### Logs
@@ -149,7 +151,8 @@ Playwright render outcomes, and SSRF blocks.
 
 | Symptom | Likely cause / fix |
 |---------|--------------------|
-| `403` on a valid public URL | Hostname resolves to a blocked range, or non-http(s) scheme. Check DNS. |
+| `403` on a valid public URL, with a text body | Hostname resolves to a blocked range, or non-http(s) scheme. Check DNS. |
+| `403` with an empty body and `X-Injection-Blocked` | The injection scan blocked the page (`policy`, `truncated`, `scan_timeout` or `detector_error`). The score and signals are in the `mfa-injection` log stream, never in the response. For a host you own, use `INJECTION_TRUSTED_HOSTS` in header mode. |
 | `health` shows `playwright: failed` | Chromium libraries or `shm_size` insufficient; check `docker logs`. Ensure `shm_size: 256m`. |
 | Frequent `429` | Raise `RATE_LIMIT_REQUESTS`, or enforce limits at your gateway (client IP is the proxy's IP behind nginx). |
 | Empty / `422` output on JS pages | Enable Playwright (`PLAYWRIGHT_ENABLED=true`) or raise `PLAYWRIGHT_TIMEOUT`. |
