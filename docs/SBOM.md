@@ -3,13 +3,16 @@
 The current, authoritative SBOM is the image SBOM
 [`sbom/2026-11-05-markdown-for-agents-image.cdx.json`](sbom/2026-11-05-markdown-for-agents-image.cdx.json)
 (CycloneDX 1.5, 86 components), generated on 2026-11-05 from a linux/amd64 build of the 1.1.3
-lock: every Python distribution installed in the image from the
+lock and updated in place for each later dependency bump (`opentelemetry-api` 1.45.2,
+`soupsieve` 4.1 in 1.1.6), so it lists the current lock: every Python distribution installed in
+the image from the
 hash-locked [`app/requirements.txt`](../app/requirements.txt), with its declared licence, plus
 the native code bundled inside wheels that package scanners miss (PDFium in pypdfium2, the
 Pillow codecs, expat, libseccomp). `tests/test_documents_worker.py` fails if it drifts from
 the lock. [`sbom/2026-10-29-markdown-for-agents-image.cdx.json`](sbom/2026-10-29-markdown-for-agents-image.cdx.json)
 describes the 2026-10-29 image (1.1.0 to 1.1.2) and is kept as a historical record; it differs
-from the 2026-11-05 SBOM only in `opentelemetry-api` (1.45.0 there, 1.45.1 since 1.1.3). The older [`markdown-for-agents.cyclonedx.json`](markdown-for-agents.cyclonedx.json)
+from the 2026-11-05 SBOM in two packages: `opentelemetry-api` (1.45.0 there, 1.45.2 now) and
+`soupsieve` (2.10 there, 4.1 now). The older [`markdown-for-agents.cyclonedx.json`](markdown-for-agents.cyclonedx.json)
 describes the 1.0 image (five dependencies, not locked) and is kept only as a historical record.
 
 ## Direct Python dependencies

@@ -137,20 +137,24 @@ Metrics are per-container and reset on restart.
 
 ## Error responses
 
-The service returns plain-text errors with meaningful status codes. It never proxies
-raw upstream HTML or binary bodies through on error.
+The service returns constant plain-text error bodies with meaningful status codes
+(an injection block has an empty body). It never proxies raw upstream HTML or binary
+bodies through on error.
 
 | Status | When |
 |--------|------|
-| `400` | `/md` called without a valid absolute `?url=` |
-| `403` | URL blocked by SSRF/scheme validation (private IP, non-http(s) scheme) |
-| `413` | Upstream page larger than `MAX_HTML_BYTES` |
-| `415` | Upstream returned a non-HTML content type |
-| `422` | All conversion methods produced no usable output |
+| `400` | `/md` called without a valid absolute `?url=`; an invalid target URL; a control character in a request header |
+| `403` | URL blocked by SSRF/scheme validation (private IP, non-http(s) scheme): text body. Or an injection block: empty body plus `X-Injection-Blocked` (`policy`, `truncated`, `scan_timeout` or `detector_error`) |
+| `413` | Upstream page larger than `MAX_HTML_BYTES`, or a document over the document limits |
+| `415` | Upstream returned a content type that is neither HTML nor an allowed PDF/DOCX/PPTX/XLSX document (documents are converted in URL-path mode only) |
+| `422` | All conversion methods produced no usable output, or a document could not be converted |
 | `429` | Per-IP rate limit exceeded |
 | `502` | Origin unreachable, or the origin URL could not be determined |
-| `503` | Service still starting (HTTP client not ready) |
-| `504` | Upstream fetch timed out |
+| `503` | Service still starting (HTTP client not ready), or `Document conversion busy` with `Retry-After: 5` |
+| `504` | Upstream fetch timed out, or a document conversion timed out |
+
+The document cases and their exact bodies are in the README's
+[Documents](../README.md#documents) table.
 
 A non-200 upstream status is answered with `502` and the constant body
 `Origin returned an error`; the origin's own code is in the `X-Origin-Status` header

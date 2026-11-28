@@ -22,8 +22,15 @@ stateless converter with an in-process cache.
      on the fetched HTML (fast; handles most content sites).
    - **Rendered HTML → Markdown** — if the static pass yields too little content and
      Playwright is enabled, it renders the page in headless Chromium and re-extracts.
-3. Prepends YAML frontmatter (`title`, `description`) derived from the page and
-   returns `text/markdown; charset=utf-8` with token/source metadata headers.
+   - **Documents → Markdown** — PDF, DOCX, PPTX and XLSX (URL-path mode only) are
+     converted with MarkItDown in a sandboxed child process.
+3. Scans the result for prompt injection (on by default): a hostile page gets 403 with
+   an empty body, a suspicious one is marked `untrusted: true`, and content from
+   untrusted hosts is wrapped in an `<untrusted-web-content>` envelope. Trusted hosts
+   and sidecar mode are not scanned.
+4. Prepends YAML frontmatter (`title`, `description`, labelled page-claimed) derived
+   from the page (documents get no page metadata) and returns
+   `text/markdown; charset=utf-8` with token/source metadata headers.
 
 ## Three request modes
 
@@ -55,6 +62,9 @@ Every successful conversion carries:
 - `x-converted-by` — `markdown-for-agents/1.0`.
 - `x-cache` — `HIT` or `MISS` (absent on native-Markdown responses, which are not cached).
 - `vary: accept`.
+- `X-Injection-Detection` — `on` (scanned) or `bypassed` (trusted host or sidecar);
+  absent when `INJECTION_DETECTION=off`. An injection block carries `X-Injection-Blocked`
+  instead of a body.
 
 ## Built-in protections
 
@@ -65,8 +75,9 @@ Every successful conversion carries:
 - **Scheme allow-list.** Only `http`/`https` origins are fetched.
 - **Rate limiting.** Per-client-IP sliding window (default 60 requests / 60 s).
 - **Size limits.** HTML over `MAX_HTML_BYTES` (default 5 MB) is rejected.
-- **Content-type discipline.** Non-HTML upstream bodies and non-200 upstream statuses
-  are never proxied through verbatim — the service returns a generic error instead.
+- **Content-type discipline.** Only HTML and the four allowed document types are
+  converted; any other upstream body, and any non-200 upstream status, is never
+  proxied through verbatim — the service returns a generic error instead.
 
 ## What this project is *not*
 

@@ -12,7 +12,7 @@ releases do not receive backported fixes.
 Report vulnerabilities privately via
 [GitHub Security Advisories](https://github.com/BulletproofSoftwareAI/bulletproof-markdown-for-agents/security/advisories/new)
 ("Report a vulnerability" on the repository's Security tab). Private vulnerability reporting is
-enabled on this repository when it is published.
+enabled on this repository.
 
 Include where possible:
 
