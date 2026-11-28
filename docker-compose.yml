@@ -1,10 +1,7 @@
 services:
   markdown-converter:
-    build: .
-    # Name the built image, so `docker compose up -d --build` and a manual
-    # `docker build -t markdown-for-agents:local .` produce and run the same tag
-    # (without this, compose names it after the checkout directory).
-    image: markdown-for-agents:local
+    # The published release image, pinned by digest (built from this repo's release tag).
+    image: ghcr.io/bulletproofsoftware-ai/bulletproof-markdown-for-agents:1.1.6@sha256:c108e6a0987125c62516f420f183ad8a2386a706dfa258a1467f9e0843da0da4
     # Default name markdown-for-agents (unchanged). A second copy on the same host sets
     # MFA_CONTAINER_NAME (and MFA_PORT) in the shell or a .env file next to this file.
     container_name: ${MFA_CONTAINER_NAME:-markdown-for-agents}
