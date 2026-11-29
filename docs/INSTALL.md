@@ -19,13 +19,13 @@ development and is documented at the end.
 ```bash
 git clone https://github.com/BulletproofSoftwareAI/bulletproof-markdown-for-agents.git
 cd bulletproof-markdown-for-agents
-docker compose up -d --build
+docker compose up -d
 ```
 
-This builds the image (first build pulls the digest-pinned
-`mcr.microsoft.com/playwright/python:v1.50.0-noble` base image, which carries Chromium
-and its system libraries, then installs the hash-locked Python dependencies — allow a few
-minutes) and starts one container named `markdown-for-agents`.
+This pulls the release image, pinned by digest in `docker-compose.yml` (built on the
+digest-pinned `mcr.microsoft.com/playwright/python:v1.50.0-noble` base, which carries
+Chromium and its system libraries, with the hash-locked Python dependencies; the first
+pull is large, allow a few minutes) and starts one container named `markdown-for-agents`.
 
 By default the service binds to **`127.0.0.1:8090`** only — it is not exposed to the
 network. Confirm it is healthy:
@@ -94,8 +94,8 @@ hosts, front it with a reverse proxy (nginx config is provided — see
 ## Updating
 
 ```bash
-git pull
-docker compose up -d --build
+git pull                # moves the image pin to the new release
+docker compose up -d
 ```
 
 ## Uninstall
