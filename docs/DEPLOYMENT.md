@@ -44,9 +44,12 @@ arm64 macOS and inside the arm64 Linux image. Building by hand
   `docker-compose.yml`, not in the base file. See `.env.example` and `docs/CONFIGURATION.md`.
   Compose does not read `.env.example` or `.env` for this service; put the
   values in the override's `environment:` block.
-- **One instance per host.** The compose file fixes `container_name:
-  markdown-for-agents`, so a second checkout started on the same host collides
-  with the first.
+- **Container name.** The container is named `markdown-for-agents` unless
+  `MFA_CONTAINER_NAME` is set (shell or a `.env` file next to
+  `docker-compose.yml`). The `docker exec`/`docker logs`/`docker inspect`
+  commands in these docs use the default name; substitute yours if you set it.
+  A second copy on the same host needs its own name, port and project:
+  `MFA_CONTAINER_NAME=mfa-2 MFA_PORT=8091 docker compose -p mfa-2 up -d`.
 - **Host prerequisite for document conversion:** `kernel.yama.ptrace_scope >= 1`
   (`sysctl kernel.yama.ptrace_scope=1`, persisted under `/etc/sysctl.d/`).
   The worker selftest (below) fails otherwise.
