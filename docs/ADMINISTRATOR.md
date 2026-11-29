@@ -7,7 +7,8 @@ reverse-proxy integration, security posture, tuning, and troubleshooting.
 
 ## Deployment model
 
-- One stateless container (`markdown-for-agents`), built from this repo's `Dockerfile`.
+- One stateless container (`markdown-for-agents`) running the release image, built from
+  this repo's `Dockerfile` and pinned by digest in `docker-compose.yml`.
 - Single uvicorn worker, FastAPI app, listening on `8090` inside the container.
 - Compose publishes it to `127.0.0.1:8090` — **host-local only** by design.
 - Runs as the non-root user `mfa`. No volumes, no database, no secrets.
@@ -34,8 +35,8 @@ the shipped compose file. The full list is in [CONFIGURATION.md](CONFIGURATION.m
 | `CACHE_MAX_SIZE` | `1000` (code default) | Max cached entries; oldest evicted at capacity. |
 | `SSL_CERT_FILE` | image-set CA bundle | TLS trust store used for upstream verification. |
 
-After editing, apply with `docker compose up -d` (rebuild with `--build` only if code
-or the Dockerfile changed).
+After editing, apply with `docker compose up -d`. Compose runs the pinned release image; to
+run changed code or a changed Dockerfile, build your own image ([DEPLOYMENT.md](DEPLOYMENT.md#build)).
 
 ## Security posture
 

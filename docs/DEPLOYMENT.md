@@ -7,21 +7,22 @@ deployment: loopback-only port `127.0.0.1:8090`, non-root user, `pids_limit`,
 
 ## Build
 
-Compose builds the image and tags it `markdown-for-agents:local` (the `image:`
-key in `docker-compose.yml`):
+Compose pulls the published release image, pinned by digest in `docker-compose.yml`
+(`ghcr.io/bulletproofsoftware-ai/bulletproof-markdown-for-agents`, linux/amd64 and
+linux/arm64, built from the release tag):
 
-    docker compose build
+    docker compose pull
 
 `app/requirements.txt` is resolved for `x86_64-manylinux_2_28` (see its
 header) but carries the hashes of every published wheel of each pinned
 version, so the same lock installs on amd64 and arm64: the image builds on
 both, and the dev venv installs it on arm64 macOS. The full suite passes on
-arm64 macOS and inside the arm64 Linux image. Building by hand
-(`docker build -t markdown-for-agents:local .`) produces the tag compose runs.
+arm64 macOS and inside the arm64 Linux image. To run your own
+build, `docker build -t markdown-for-agents:local .` and put that tag in `image:`.
 
 ## Run
 
-    docker compose up -d          # or `docker compose up -d --build` to build and start in one step
+    docker compose up -d          # pulls the pinned image if it is not there yet, then starts it
     curl -s http://127.0.0.1:8090/health
 
 - **Port.** `127.0.0.1:8090` is this repo's row in the suite's shared
@@ -53,10 +54,10 @@ arm64 macOS and inside the arm64 Linux image. Building by hand
 - **Host prerequisite for document conversion:** `kernel.yama.ptrace_scope >= 1`
   (`sysctl kernel.yama.ptrace_scope=1`, persisted under `/etc/sysctl.d/`).
   The worker selftest (below) fails otherwise.
-- **Rollback.** Before rebuilding, tag the running image
-  (`docker tag <compose image> markdown-for-agents-rollback:<ts>`) and keep a
-  copy of the compose files; to roll back, re-tag it and
-  `docker compose up -d --no-build --force-recreate`. Never roll back by
+- **Rollback.** The image is pinned by digest, so rolling back is putting the
+  previous release's `image:` line back (for example
+  `git checkout <previous tag> -- docker-compose.yml`) and
+  `docker compose up -d --force-recreate`. Never roll back by
   setting `INJECTION_DETECTION=off`.
 
 ## Document conversion (markitdown, docs/markitdown-spec.md)

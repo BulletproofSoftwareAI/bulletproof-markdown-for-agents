@@ -34,20 +34,20 @@ host, also give it its own container name and project:
 ## Run it
 
 ```bash
-docker compose up -d --build   # builds and tags markdown-for-agents:local, then starts it
+docker compose up -d   # pulls the published image (pinned by digest), then starts it
 curl -s http://127.0.0.1:8090/health
 curl -s http://127.0.0.1:8090/https://example.com/
 ```
 
-Compose builds the image itself (`build: .`) and tags it
-`markdown-for-agents:local` (`image:` in `docker-compose.yml`), so there is no
-separate `docker build` step; if you do build by hand, use that tag. The image
-builds on amd64 and arm64 from the same hash lock.
+Compose pulls the published release image, pinned by digest in `docker-compose.yml`
+(linux/amd64 and linux/arm64, built from the release tag's hash lock). To run your own
+build instead, `docker build -t markdown-for-agents:local .` and put that tag in
+`image:`.
 
 `docker-compose.yml` logs with Docker's `json-file` driver (rotated, 5 x 10 MB),
 so the commands above work on Docker Desktop (macOS, Windows) and on Linux.
 A Linux host that feeds a SIEM from the journal adds the journald override:
-`docker compose -f docker-compose.yml -f compose.journald.yaml up -d --build`.
+`docker compose -f docker-compose.yml -f compose.journald.yaml up -d`.
 See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Request modes
@@ -223,7 +223,8 @@ scripts and the Phase 0 codebase analysis they mention are not published.
 The version lives in one place, [`app/version.py`](app/version.py), and is
 reported by `/health`. Releases follow semver; every release has a
 [CHANGELOG](CHANGELOG.md) entry including any configuration a user must
-change. To update: pull, then `docker compose up -d --build`.
+change. To update: `git pull` (it moves the image pin to the new release), then
+`docker compose up -d`.
 
 ## License
 
