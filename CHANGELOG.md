@@ -5,6 +5,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
+## Unreleased
+
+### Changed
+- The container name is `${MFA_CONTAINER_NAME:-markdown-for-agents}`. The default is
+  unchanged, so existing deployments keep their container name. Setting
+  `MFA_CONTAINER_NAME` (with `MFA_PORT` and `-p <project>`) lets a second copy run on
+  the same host, which the fixed name prevented.
+
 ## 1.1.6 — 2026-11-28 the default compose file starts on Docker Desktop
 
 ### Changed

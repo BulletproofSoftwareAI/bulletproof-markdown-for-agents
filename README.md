@@ -27,7 +27,9 @@ document, and returns it as Markdown:
 
 The service listens on `127.0.0.1:8090` by default (loopback only). Port 8090
 is this repo's row in the suite's shared [port table](https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/PORTS.md); move it
-with `MFA_PORT=<port> docker compose up -d`.
+with `MFA_PORT=<port> docker compose up -d`. To run a second copy on the same
+host, also give it its own container name and project:
+`MFA_CONTAINER_NAME=mfa-2 MFA_PORT=8091 docker compose -p mfa-2 up -d`.
 
 ## Run it
 

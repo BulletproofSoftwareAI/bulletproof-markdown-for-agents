@@ -6,7 +6,8 @@ explicitly (the compose value is shown where it differs). Put per-host values
 in a compose override file (`docker-compose.override.yml`) rather than editing
 the base file; `.env.example` lists the ones you are most likely to change.
 Compose does not pass `.env.example` or a `.env` file to this service (the only
-interpolated value in the compose file is the host port, `MFA_PORT`), so copy
+interpolated values in the compose file are the host port, `MFA_PORT`, and the
+container name, `MFA_CONTAINER_NAME`, default `markdown-for-agents`), so copy
 values into the override's `environment:` block.
 
 Boolean flags accept `true`, `1`, `yes`, `on` or `enabled` (case-insensitive);

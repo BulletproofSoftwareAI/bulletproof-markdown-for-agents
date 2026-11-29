@@ -5,7 +5,9 @@ services:
     # `docker build -t markdown-for-agents:local .` produce and run the same tag
     # (without this, compose names it after the checkout directory).
     image: markdown-for-agents:local
-    container_name: markdown-for-agents
+    # Default name markdown-for-agents (unchanged). A second copy on the same host sets
+    # MFA_CONTAINER_NAME (and MFA_PORT) in the shell or a .env file next to this file.
+    container_name: ${MFA_CONTAINER_NAME:-markdown-for-agents}
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
     restart: unless-stopped
