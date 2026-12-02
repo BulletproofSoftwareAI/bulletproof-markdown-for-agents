@@ -5,6 +5,7 @@ F-C2 (CISO condition 1) is a defect that would have shipped the entire
 feature silently disabled on both hosts while every other test passed.
 """
 
+import hashlib
 import importlib
 
 import pytest
@@ -93,6 +94,22 @@ def test_startup_logs_the_resolved_boolean(monkeypatch, inj_caplog):
                         INJECTION_TRUSTED_HOSTS="trusted.io")
     main._log_startup_config()
     assert "detection=on" in inj_caplog.text
+
+
+def test_startup_logs_trusted_hosts_as_count_and_fingerprint(monkeypatch, inj_caplog):
+    # The names are on /health; the boot log carries only a count and a
+    # fingerprint (SHA-256 of the sorted, comma-joined names, 12 hex digits).
+    main = _reload_main(monkeypatch, INJECTION_TRUSTED_HOSTS="www.trusted.io, Trusted.io")
+    main._log_startup_config()
+    expected = hashlib.sha256(b"trusted.io,www.trusted.io").hexdigest()[:12]
+    assert f"trusted_hosts_count=2 trusted_hosts_sha256={expected} " in inj_caplog.text
+    assert "trusted.io" not in inj_caplog.text
+
+
+def test_startup_logs_an_empty_allowlist_as_zero(monkeypatch, inj_caplog):
+    main = _reload_main(monkeypatch, INJECTION_TRUSTED_HOSTS="")
+    main._log_startup_config()
+    assert "trusted_hosts_count=0 trusted_hosts_sha256=- " in inj_caplog.text
 
 
 def test_startup_warns_when_detection_on_and_allowlist_empty(monkeypatch, inj_caplog):

@@ -486,14 +486,25 @@ def _log_startup_config() -> None:
     F-C2 was invisible precisely because nothing ever printed the parsed
     value. `INJECTION_DETECTION=on` parsing to False must be impossible to
     miss at boot.
+
+    The trusted hosts are logged as a count and a fingerprint, not by name:
+    the names are served on /health (D4-2), and the log only has to show
+    whether the list is set and when it changes. The fingerprint is the first
+    12 hex digits of SHA-256 over the sorted, comma-joined names, so an
+    operator can match it: `printf %s a.example,b.example | sha256sum`.
     """
+    trusted_hosts_sha256 = (
+        hashlib.sha256(",".join(sorted(INJECTION_TRUSTED_HOSTS)).encode()).hexdigest()[:12]
+        if INJECTION_TRUSTED_HOSTS else "-"
+    )
     injection_log.info(
-        "startup detection=%s envelope=%s classifier=%s trusted_hosts=%s "
-        "block_threshold=%d annotate_threshold=%d",
+        "startup detection=%s envelope=%s classifier=%s trusted_hosts_count=%d "
+        "trusted_hosts_sha256=%s block_threshold=%d annotate_threshold=%d",
         "on" if INJECTION_DETECTION else "off",
         "on" if INJECTION_ENVELOPE else "off",
         "on" if INJECTION_CLASSIFIER else "off",
-        ",".join(sorted(INJECTION_TRUSTED_HOSTS)) or "-",
+        len(INJECTION_TRUSTED_HOSTS),
+        trusted_hosts_sha256,
         INJECTION_BLOCK_THRESHOLD,
         INJECTION_ANNOTATE_THRESHOLD,
     )

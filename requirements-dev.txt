@@ -2,6 +2,8 @@
 # never enter the container image.
 # GitHub reads this file and app/requirements.txt in one dependency-graph job
 # ("pip in /."), so a change to app/requirements.txt alone can leave that job stale.
+# When a pull request changes app/requirements.txt, change this file in it too, so
+# the job reads both again (a stale snapshot keeps reporting the old versions).
 pytest==9.1.1
 pytest-asyncio==1.4.0
 respx==0.22.0
