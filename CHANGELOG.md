@@ -5,13 +5,31 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
-## Unreleased
+## 1.1.7 — 2026-12-11
+
+No dependency changed.
 
 ### Changed
 - The container name is `${MFA_CONTAINER_NAME:-markdown-for-agents}`. The default is
   unchanged, so existing deployments keep their container name. Setting
   `MFA_CONTAINER_NAME` (with `MFA_PORT` and `-p <project>`) lets a second copy run on
   the same host, which the fixed name prevented.
+- `docker-compose.yml` runs the published release image, pinned by digest, instead of
+  building `markdown-for-agents:local` from the Dockerfile, so the compose commands in the
+  docs no longer pass `--build`.
+- Releases are built, scanned (trivy; a fixable HIGH or CRITICAL fails), signed with cosign
+  (keyless), given an SPDX SBOM attestation and published to GHCR by
+  `.github/workflows/release.yml`, which calls the organisation's shared `tool-release`
+  workflow. A pull request that changes the image's inputs runs it as a dry run.
+
+### Security
+- The startup log no longer names the trusted hosts. It carries `trusted_hosts_count` and
+  `trusted_hosts_sha256` (the first 12 hex digits of SHA-256 over the sorted, comma-joined
+  names), so it still shows whether the list is set and when it changes. `/health` still
+  reports the names.
+
+### Fixed
+- The docs match the 1.1.6 code.
 
 ## 1.1.6 — 2026-11-28 the default compose file starts on Docker Desktop
 
