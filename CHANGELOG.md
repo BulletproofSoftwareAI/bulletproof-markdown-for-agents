@@ -7,26 +7,32 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
 
 ## 1.1.7 — 2026-12-11
 
-No dependency changed.
+No runtime dependency changed.
 
 ### Changed
 - The container name is `${MFA_CONTAINER_NAME:-markdown-for-agents}`. The default is
   unchanged, so existing deployments keep their container name. Setting
   `MFA_CONTAINER_NAME` (with `MFA_PORT` and `-p <project>`) lets a second copy run on
   the same host, which the fixed name prevented.
-- `docker-compose.yml` runs the published release image, pinned by digest, instead of
+- `docker-compose.yml` pulls the published release image, pinned by digest, instead of
   building `markdown-for-agents:local` from the Dockerfile, so the compose commands in the
-  docs no longer pass `--build`.
-- Releases are built, scanned (trivy; a fixable HIGH or CRITICAL fails), signed with cosign
-  (keyless), given an SPDX SBOM attestation and published to GHCR by
-  `.github/workflows/release.yml`, which calls the organisation's shared `tool-release`
-  workflow. A pull request that changes the image's inputs runs it as a dry run.
+  docs no longer pass `--build`. The pin in this release is the 1.1.6 image (the 1.1.7
+  digest exists only once this release is published), so `docker compose up` from this tag
+  runs 1.1.6 and `/health` reports `1.1.6`; a later change on `main` moves it to 1.1.7.
+- Releases are scanned for secrets (gitleaks), built, scanned (trivy; a fixable HIGH or
+  CRITICAL fails), signed with cosign (keyless), given an SPDX SBOM attestation and
+  published to GHCR by `.github/workflows/release.yml`, which calls the organisation's
+  shared `tool-release` workflow (pinned by commit). A pull request that changes the
+  image's inputs runs it as a dry run.
+- CI: the CodeQL Action moves from v3 to v4.39.3 (pinned by commit).
+- The NotebookLM media set (`media/`, `docs/media/infographic.png`) is regenerated.
 
 ### Security
-- The startup log no longer names the trusted hosts. It carries `trusted_hosts_count` and
-  `trusted_hosts_sha256` (the first 12 hex digits of SHA-256 over the sorted, comma-joined
-  names), so it still shows whether the list is set and when it changes. `/health` still
-  reports the names.
+- The startup log no longer names the trusted hosts. The `trusted_hosts=` field of the
+  `startup` line is replaced by `trusted_hosts_count` and `trusted_hosts_sha256` (the first
+  12 hex digits of SHA-256 over the sorted, comma-joined names), so it still shows whether
+  the list is set and when it changes; update any log query that reads `trusted_hosts=`.
+  `/health` still reports the names.
 
 ### Fixed
 - The docs match the 1.1.6 code.
