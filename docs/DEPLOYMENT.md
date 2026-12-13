@@ -8,7 +8,7 @@ deployment: loopback-only port `127.0.0.1:8090`, non-root user, `pids_limit`,
 ## Build
 
 Compose pulls the published release image, pinned by digest in `docker-compose.yml`
-(`ghcr.io/bulletproofsoftware-ai/bulletproof-markdown-for-agents`, linux/amd64 and
+(`ghcr.io/bulletproofsoftwareai/bulletproof-markdown-for-agents`, linux/amd64 and
 linux/arm64, built from the release tag):
 
     docker compose pull

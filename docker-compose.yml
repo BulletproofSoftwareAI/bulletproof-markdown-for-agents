@@ -1,7 +1,7 @@
 services:
   markdown-converter:
     # The published release image, pinned by digest (built from this repo's release tag).
-    image: ghcr.io/bulletproofsoftware-ai/bulletproof-markdown-for-agents:1.1.6@sha256:c108e6a0987125c62516f420f183ad8a2386a706dfa258a1467f9e0843da0da4
+    image: ghcr.io/bulletproofsoftwareai/bulletproof-markdown-for-agents:1.1.7@sha256:05f1219a47345c2558d435337b7d0e2ed1cc00ba5b65a983c30afb05528a93b8
     # Default name markdown-for-agents (unchanged). A second copy on the same host sets
     # MFA_CONTAINER_NAME (and MFA_PORT) in the shell or a .env file next to this file.
     container_name: ${MFA_CONTAINER_NAME:-markdown-for-agents}
