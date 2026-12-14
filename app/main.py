@@ -64,6 +64,10 @@ try:  # pragma: no cover - container layout
     from version import __version__
 except ImportError:  # pragma: no cover - repo layout
     from app.version import __version__
+try:  # pragma: no cover - container layout
+    import health_v1
+except ImportError:  # pragma: no cover - repo layout
+    from app import health_v1
 
 
 # --- G1 FIX: SSRF-safe transport that re-validates DNS at connect time ---
@@ -1945,15 +1949,43 @@ async def _convert_document(*, kind: str, body: bytes | None, request: Request,
     )
 
 
+def _browser_connected() -> bool:
+    """Whether the Playwright browser is up, read without restarting it (health has no side
+    effects; a render restarts a disconnected browser through _get_healthy_browser)."""
+    if not _browser:
+        return False
+    try:
+        _browser.contexts  # noqa: B018 — attribute access detects a disconnected browser
+        return True
+    except Exception:
+        return False
+
+
 @app.api_route("/health", methods=["GET", "HEAD"])
 async def health():
+    """health/v1 (health_v1.py). The HTTP client is required; Playwright and the injection
+    classifier are optional. The older fields stay for the deployment checks that assert them."""
+    checks = []
+    checks.append(health_v1.check("http_client", "ok", "ready") if _http_client is not None else
+                  health_v1.check("http_client", "down", "not started"))
     browser_status = "disabled"
-    if PLAYWRIGHT_ENABLED:
-        browser = await _get_healthy_browser()
-        browser_status = "active" if browser else "failed"
-    return {
-        "status": "ok",
-        "version": __version__,
+    if not PLAYWRIGHT_ENABLED:
+        checks.append(health_v1.check("browser", "off", "not configured"))
+    elif _browser_connected():
+        browser_status = "active"
+        checks.append(health_v1.check("browser", "ok", "connected"))
+    else:
+        browser_status = "failed"
+        checks.append(health_v1.check("browser", "degraded", "not running; restarts on the next render"))
+    if not INJECTION_CLASSIFIER:
+        checks.append(health_v1.check("classifier", "off", "not configured"))
+    elif _classifier_state == "degraded":
+        checks.append(health_v1.check("classifier", "degraded", "last classification unavailable"))
+    elif _classifier_state == "ok":
+        checks.append(health_v1.check("classifier", "ok", "last classification ok"))
+    else:
+        checks.append(health_v1.check("classifier", "ok", "no classification yet"))
+    body, code = health_v1.document("markdown-for-agents", __version__, checks, extra={
         "playwright": browser_status,
         # CISO condition 1: the resolved boolean, externally assertable.
         "injection": "on" if INJECTION_DETECTION else "off",
@@ -1969,7 +2001,8 @@ async def health():
         "doc_max_bytes": MAX_DOC_BYTES,
         "doc_convert_timeout": DOC_CONVERT_TIMEOUT,
         "doc_max_output_bytes": DOC_MAX_OUTPUT_BYTES,
-    }
+    })
+    return JSONResponse(body, status_code=code, headers=health_v1.HEADERS)
 
 
 @app.api_route("/md", methods=["GET", "HEAD"])

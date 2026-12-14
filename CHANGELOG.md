@@ -5,6 +5,22 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
+## Unreleased
+
+### Added
+- **`GET /health` speaks health/v1** (bulletproof-marketplace `contracts/health-v1.md`):
+  `contract`, `name`, `status` (`ok`/`degraded`/`down`) and `checks`: `http_client` (required),
+  `browser` and `classifier` (optional; `off` unless enabled, `degraded` when failing, never
+  `down`). Every older field is kept, so deployment assertions on them still hold.
+  `tests/test_health_v1.py` covers the contract's conformance list.
+
+### Changed
+- **`GET /health` no longer restarts a disconnected Playwright browser.** It reports it
+  (`browser` `degraded`, `playwright: "failed"`) and the next render restarts it, as renders
+  already did. health/v1 requires the health answer to have no side effects. `playwright`
+  therefore reads `failed` until a render brings the browser back, where it used to read
+  `active` after the health request itself restarted it.
+
 ## 1.1.7 — 2026-12-11
 
 No runtime dependency changed.
