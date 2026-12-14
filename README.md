@@ -70,7 +70,7 @@ All four accept `GET` and `HEAD` (a `HEAD` returns the headers with no body).
 |---|---|
 | `/<url>` | Markdown for `<url>` (URL-path mode). Web pages and PDF/DOCX/PPTX/XLSX documents (see [Documents](#documents)) |
 | `/md?url=<url>` | Markdown for exactly the `url` parameter, pages and documents alike. 400 if it is missing or not an absolute http(s) URL |
-| `/health` | JSON: `status`, `version`, `playwright`, `injection`, `envelope`, `trusted_hosts`, `parse_max_chars`, `scan_timeout`, `classifier`, `documents`, `doc_max_bytes`, `doc_convert_timeout`, `doc_max_output_bytes` |
+| `/health` | [health/v1](https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/contracts/health-v1.md): `contract`, `name`, `version`, `status` (`ok`/`degraded`/`down`; HTTP 503 only when `down`) and `checks` (`http_client` required; `browser` and `classifier` optional, `off` unless enabled, `degraded` when failing). Also, for deployment checks: `playwright`, `injection`, `envelope`, `trusted_hosts`, `parse_max_chars`, `scan_timeout`, `classifier`, `documents`, `doc_max_bytes`, `doc_convert_timeout`, `doc_max_output_bytes` |
 | `/stats` | JSON: request, cache and timing counters, plus `injection_scanned`, `injection_blocked`, `injection_annotated`, `injection_clean`, `injection_defanged`, `injection_truncated`, `detector_errors`, `classifier_errors`, `injection_signal_counts`, `injection_detection`, and the document counters `doc_converted`, `doc_rejected_type`, `doc_too_large`, `doc_zip_rejected`, `doc_timeouts`, `doc_busy`, `doc_failed`, `doc_empty`, `doc_kind_counts`, `doc_conversion` |
 
 ## Conversion pipeline
