@@ -5,21 +5,52 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
-## Unreleased
+## 1.2.0 — 2026-12-19
+
+One runtime dependency changed (a security fix). Minor, because `GET /health` gains the
+health/v1 fields.
+
+### Security
+- **`lxml-html-clean` 0.4.5 → 0.4.7** (hash-locked in `app/requirements.txt`; SBOM updated).
+  It fixes GHSA-5gvf-7wqf-r4cv and GHSA-vfhw-gfwp-vxfj (both moderate; affected `<= 0.4.6`).
+  0.4.7 was uploaded to PyPI on 2026-11-26, past the 14-day cooldown. It pulls in through
+  `lxml`, `markitdown`, `python-pptx` and `trafilatura`; the app does not import it directly.
 
 ### Added
 - **`GET /health` speaks health/v1** (bulletproof-marketplace `contracts/health-v1.md`):
-  `contract`, `name`, `status` (`ok`/`degraded`/`down`) and `checks`: `http_client` (required),
-  `browser` and `classifier` (optional; `off` unless enabled, `degraded` when failing, never
-  `down`). Every older field is kept, so deployment assertions on them still hold.
-  `tests/test_health_v1.py` covers the contract's conformance list.
+  new fields `contract`, `name` and `checks`: `http_client` (required), `browser` and
+  `classifier` (optional; `off` unless enabled, `degraded` when failing, never `down`).
+  The answer carries `Cache-Control: no-store`. `tests/test_health_v1.py` covers the
+  contract's conformance list.
 
 ### Changed
+- **`status` in `GET /health` now follows health/v1.** Up to 1.1.7 it was always `"ok"`
+  with HTTP 200. It is now `"degraded"` (HTTP 200) when Playwright is enabled and the
+  browser is not connected, or the classifier's last call failed, and `"down"` with
+  **HTTP 503** when the HTTP client is not started. A monitor that checks `status == "ok"`
+  will alert in those states. The other older fields (`version`, `playwright`,
+  `trusted_hosts`, ...) are kept unchanged.
 - **`GET /health` no longer restarts a disconnected Playwright browser.** It reports it
   (`browser` `degraded`, `playwright: "failed"`) and the next render restarts it, as renders
   already did. health/v1 requires the health answer to have no side effects. `playwright`
   therefore reads `failed` until a render brings the browser back, where it used to read
-  `active` after the health request itself restarted it.
+  `active` after the health request itself restarted it. The browser is still started when
+  the service starts, so a fresh container reports `active`.
+- `docker-compose.yml` pulls the released 1.1.7 image by digest from
+  `ghcr.io/bulletproofsoftwareai/` (the organisation's GHCR namespace); `docs/DEPLOYMENT.md`
+  names that namespace. The 1.2.0 digest exists only once this release is published, so
+  compose from this tag runs 1.1.7 until a later change on `main` moves the pin.
+- CI: the release workflow calls the shared `tool-release` at 6985bb0 (cosign retries); builds
+  and tests are skipped for pull requests that change only docs or media. The README
+  infographic is regenerated.
+
+### Fixed
+- **A crashed Playwright browser is now detected.** Both the health check and the render
+  path read `Browser.contexts` to tell whether the browser was alive, but that property is a
+  local list and never raises after the browser process dies, so `/health` kept reporting
+  `active` and renders kept using the dead browser. Both now use Playwright's
+  `is_connected()`; a render restarts a disconnected browser. Tests cover a crashed browser
+  object for both paths (they fail on the old check).
 
 ## 1.1.7 — 2026-12-11
 

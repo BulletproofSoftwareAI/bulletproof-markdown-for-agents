@@ -109,7 +109,7 @@ token-count / cache probe.
 
 ```bash
 curl http://localhost:8090/health
-# {"status":"ok","version":"1.1.7","playwright":"active", ... }   # playwright: or "disabled" / "failed"
+# {"status":"ok","version":"1.2.0","playwright":"active", ... }   # "degraded" + playwright "failed" when the browser is down
 
 curl http://localhost:8090/stats
 ```
