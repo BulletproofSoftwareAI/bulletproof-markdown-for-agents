@@ -7,7 +7,14 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
 
 ## 1.2.0 — 2026-12-19
 
-No runtime dependency changed. Minor, because `GET /health` gains the health/v1 fields.
+One runtime dependency changed (a security fix). Minor, because `GET /health` gains the
+health/v1 fields.
+
+### Security
+- **`lxml-html-clean` 0.4.5 → 0.4.7** (hash-locked in `app/requirements.txt`; SBOM updated).
+  It fixes GHSA-5gvf-7wqf-r4cv and GHSA-vfhw-gfwp-vxfj (both moderate; affected `<= 0.4.6`).
+  0.4.7 was uploaded to PyPI on 2026-11-26, past the 14-day cooldown. It pulls in through
+  `lxml`, `markitdown`, `python-pptx` and `trafilatura`; the app does not import it directly.
 
 ### Added
 - **`GET /health` speaks health/v1** (bulletproof-marketplace `contracts/health-v1.md`):
