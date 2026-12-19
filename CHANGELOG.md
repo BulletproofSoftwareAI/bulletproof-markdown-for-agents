@@ -5,7 +5,7 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
-## Unreleased
+## 1.1.8 — 2026-12-19
 
 ### Added
 - **`GET /health` speaks health/v1** (bulletproof-marketplace `contracts/health-v1.md`):
@@ -20,6 +20,13 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
   already did. health/v1 requires the health answer to have no side effects. `playwright`
   therefore reads `failed` until a render brings the browser back, where it used to read
   `active` after the health request itself restarted it.
+- `docker-compose.yml` pulls the released 1.1.7 image by digest from
+  `ghcr.io/bulletproofsoftwareai/` (the organisation's GHCR namespace); `docs/DEPLOYMENT.md`
+  names that namespace. The 1.1.8 digest exists only once this release is published; a later
+  change on `main` moves the pin.
+- CI: the release workflow calls the shared `tool-release` at 6985bb0 (cosign retries); builds
+  and tests are skipped for pull requests that change only docs or media. The README
+  infographic is regenerated.
 
 ## 1.1.7 — 2026-12-11
 
