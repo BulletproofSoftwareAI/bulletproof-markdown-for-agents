@@ -84,6 +84,9 @@ def test_connected_browser_is_ok(app_factory, monkeypatch):
     class Browser:
         contexts = []
 
+        def is_connected(self):
+            return True
+
         async def close(self):  # the lifespan closes the browser at shutdown
             pass
 
@@ -91,6 +94,61 @@ def test_connected_browser_is_ok(app_factory, monkeypatch):
     monkeypatch.setattr(main, "_browser", Browser())
     body = client.get("/health").json()
     assert by_name(body)["browser"]["status"] == "ok" and body["playwright"] == "active"
+
+
+class _CrashedBrowser:
+    """A browser whose process died: Playwright keeps the object and its contexts list
+    (which never raises), and is_connected() turns False."""
+    contexts = []
+
+    def __init__(self):
+        self.closed = False
+
+    def is_connected(self):
+        return False
+
+    async def close(self):
+        self.closed = True
+
+
+def test_crashed_browser_object_is_degraded_without_a_restart(app_factory, monkeypatch):
+    main, client = app_factory()
+    started = []
+
+    async def no_start():
+        started.append(1)
+
+    monkeypatch.setattr(main, "PLAYWRIGHT_ENABLED", True)
+    monkeypatch.setattr(main, "_browser", _CrashedBrowser())
+    monkeypatch.setattr(main, "_start_browser", no_start)
+    r = client.get("/health")
+    body = r.json()
+    assert_health_v1(body, r.status_code, "markdown-for-agents")
+    assert r.status_code == 200 and body["status"] == "degraded"
+    assert by_name(body)["browser"]["status"] == "degraded" and body["playwright"] == "failed"
+    assert started == []  # health has no side effects
+
+
+def test_render_path_restarts_a_crashed_browser_object(app_factory, monkeypatch):
+    import asyncio
+
+    main, _ = app_factory()
+    crashed = _CrashedBrowser()
+
+    class _Fresh:
+        async def close(self):
+            pass
+
+    fresh = _Fresh()
+
+    async def start():
+        main._browser = fresh
+
+    monkeypatch.setattr(main, "PLAYWRIGHT_ENABLED", True)
+    monkeypatch.setattr(main, "_browser", crashed)
+    monkeypatch.setattr(main, "_start_browser", start)
+    assert asyncio.run(main._get_healthy_browser()) is fresh
+    assert crashed.closed
 
 
 @pytest.mark.parametrize("state,status,detail", [
