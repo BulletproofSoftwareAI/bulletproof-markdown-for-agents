@@ -4,6 +4,7 @@
 # ("pip in /."), so a change to app/requirements.txt alone can leave that job stale.
 # When a pull request changes app/requirements.txt, change this file in it too, so
 # the job reads both again (a stale snapshot keeps reporting the old versions).
+# Last touched for the lxml-html-clean 0.4.5 -> 0.4.7 lock change (1.2.0).
 pytest==9.1.1
 pytest-asyncio==1.4.0
 respx==0.22.0
