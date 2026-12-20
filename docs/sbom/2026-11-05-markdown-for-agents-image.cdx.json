@@ -348,9 +348,9 @@
         }
       ],
       "name": "lxml_html_clean",
-      "purl": "pkg:pypi/lxml-html-clean@0.4.5",
+      "purl": "pkg:pypi/lxml-html-clean@0.4.7",
       "type": "library",
-      "version": "0.4.5"
+      "version": "0.4.7"
     },
     {
       "licenses": [

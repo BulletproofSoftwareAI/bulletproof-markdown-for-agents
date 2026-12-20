@@ -1050,7 +1050,7 @@
       ]
     },
     {
-      "bom-ref": "lxml_html_clean==0.4.5",
+      "bom-ref": "lxml_html_clean==0.4.7",
       "description": "HTML cleaner from lxml project",
       "externalReferences": [
         {
@@ -1073,19 +1073,19 @@
         }
       ],
       "name": "lxml_html_clean",
-      "purl": "pkg:pypi/lxml-html-clean@0.4.5",
+      "purl": "pkg:pypi/lxml-html-clean@0.4.7",
       "type": "library",
-      "version": "0.4.5",
+      "version": "0.4.7",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c76fcadd1e5bfb9b8bafc2200d51e4e78eb0dad67f56881c21dfb6484c7e7746"
+          "content": "f93785f536c0a3fd595dabf9fc00aea2d1538ca7953227933576a3586f6f77e5"
         }
       ],
       "properties": [
         {
           "name": "bulletproof:hash-source",
-          "value": "pypi:lxml_html_clean-0.4.5-py3-none-any.whl"
+          "value": "pypi:lxml_html_clean-0.4.7-py3-none-any.whl"
         }
       ]
     },
@@ -2316,7 +2316,7 @@
     },
     {
       "dependsOn": [
-        "lxml_html_clean==0.4.5"
+        "lxml_html_clean==0.4.7"
       ],
       "ref": "lxml==6.1.1"
     },
@@ -2324,7 +2324,7 @@
       "dependsOn": [
         "lxml==6.1.1"
       ],
-      "ref": "lxml_html_clean==0.4.5"
+      "ref": "lxml_html_clean==0.4.7"
     },
     {
       "ref": "packaging==26.2"

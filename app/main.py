@@ -453,9 +453,11 @@ async def _get_healthy_browser():
         return None
     if _browser:
         try:
-            # Probe browser health by checking contexts list
-            _browser.contexts  # noqa: B018 — attribute access to detect disconnected browser
-            return _browser
+            # Browser.contexts is a plain local list and never raises after a crash;
+            # is_connected() is Playwright's own connection state.
+            if _browser.is_connected():
+                return _browser
+            raise ConnectionError("browser is not connected")
         except Exception:
             log.warning("Browser disconnected — restarting")
             try:
@@ -1955,8 +1957,8 @@ def _browser_connected() -> bool:
     if not _browser:
         return False
     try:
-        _browser.contexts  # noqa: B018 — attribute access detects a disconnected browser
-        return True
+        # Browser.contexts never raises after a crash; is_connected() reports the connection.
+        return bool(_browser.is_connected())
     except Exception:
         return False
 
