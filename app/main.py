@@ -234,7 +234,8 @@ def _redact_target_args(record: logging.LogRecord) -> None:
 _EMBEDDED_URL = re.compile(r"https?://", re.IGNORECASE)
 # Any "scheme:/" in a request target, single slash included (a proxy that
 # merges slashes); the scheme is capped, so the scan stays linear.
-_SCHEME_IN_TARGET = re.compile(r"(?i)(?<![a-z0-9+.\-])([a-z][a-z0-9+.\-]{0,31}):/")
+_SCHEME_IN_TARGET = re.compile(
+    r"(?i)(?<![a-z0-9+.\-])([a-z][a-z0-9+.\-]{0,31})(?::|%3a)/")
 # "scheme://user:password@" anywhere in a decoded target, e.g. a page URL
 # nested in the path of an absolute-form request target.
 # One slash or an encoded colon too: a slash-merging proxy turns
@@ -257,17 +258,22 @@ def _redact_request_target(target: str) -> str:
     # is the fetched URL's query, URL-shaped or not.
     decoded, _, decoded_query = full.partition("?")
     head = decoded.partition("#")[0]
-    page_at = _SCHEME_IN_TARGET.search(head)
-    if page_at and "@" in full[page_at.start():]:
-        # An "@" anywhere after a "scheme:/" (path, query or fragment, as
-        # decoded). uvicorn has already decoded any %2F, %3F or %23, so a
-        # password holding one ("user:ab%2Fcd@host") cannot be told from an
-        # "@" in the path: the access line keeps the scheme only. The app's
-        # own lines name the host ("Fetching host="). Decided before any
-        # userinfo is stripped, so nothing inside a password can steer it.
-        prefix = _USERINFO_AFTER_SCHEME.sub(r"\1", head[:page_at.start()])
-        logged = ((inj.redact_url(prefix) if prefix else "")
-                  + page_at.group(1).lower() + "://[redacted]")
+    if "@" in full:
+        # An "@" anywhere in the decoded target (path, query or fragment).
+        # uvicorn has already decoded any %2F, %3F or %23, so a password
+        # holding one ("user:ab%2Fcd@host") cannot be told from an "@" in
+        # the path: the access line keeps only what precedes the first
+        # "scheme:/" (when that holds no "@") and the scheme, else nothing.
+        # The app's own lines name the host ("Fetching host="). Decided
+        # before any userinfo is stripped, so nothing inside a password can
+        # steer it.
+        page_at = _SCHEME_IN_TARGET.search(head)
+        if page_at and "@" not in head[:page_at.start()]:
+            prefix = head[:page_at.start()]
+            logged = ((inj.redact_url(prefix) if prefix else "")
+                      + page_at.group(1).lower() + "://[redacted]")
+        else:
+            logged = "/[redacted]"
         return logged + (inj.REDACTED_QUERY if query or decoded_query else "")
     # Userinfo goes before anything is cut to length, so a cut cannot split it.
     decoded = _USERINFO_AFTER_SCHEME.sub(r"\1", head)
@@ -1671,7 +1677,7 @@ async def build_origin_url(request: Request, path: str) -> tuple[str | None, boo
     # Reconstruct from forwarded headers — validate scheme
     scheme = request.headers.get("x-forwarded-proto", "https")
     if scheme not in ("http", "https"):
-        raise ValueError(f"Blocked X-Forwarded-Proto scheme: {scheme}")
+        raise ValueError(f"Blocked X-Forwarded-Proto scheme: {_scheme_name(scheme)}")
     host = request.headers.get("x-forwarded-host")
     if not host:
         return None, False, "none"

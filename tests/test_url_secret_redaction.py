@@ -320,7 +320,11 @@ def test_url_scan_is_linear_on_a_long_run_of_letters():
     (f"/https://user:secret/p", b"token=SECRET123", "/https://user/p?[redacted]"),
     # Not fetchable (is_url is false), but the caller's credentials still stay out.
     ("/https:/user:secret@h.example/p", b"", "/https://[redacted]"),
-    ("/https%3A//user:secret@h.example/p", b"", "/https%3A//h.example/p"),
+    ("/https%3A//user:secret@h.example/p", b"", "/https://[redacted]"),
+    ("/https%3A//user:ab/cdef@h.example/p", b"", "/https://[redacted]"),
+    # No recognisable scheme: nothing of the target.
+    ("/x/user:ab/cdef@h.example/p", b"t=SECRET123", "/[redacted]?[redacted]"),
+    ("/@x/https://user:ab@h.example/p", b"", "/[redacted]"),
     # A %2F in the password, already decoded by uvicorn: "@" in the path.
     ("/https://user:ab/cdef@h.example/p", b"t=SECRET123", "/https://[redacted]?[redacted]"),
     ("/https://user:ab/cd?ef@h.example/p", b"", "/https://[redacted]?[redacted]"),
@@ -452,6 +456,35 @@ def test_an_access_record_that_cannot_be_redacted_keeps_its_shape(app_factory):
     main._withhold(record)
     line = AccessFormatter('%(request_line)s', use_colors=False).format(record)
     assert "[withheld: URL redaction failed]" in line
+
+
+def test_the_access_filter_withholds_a_target_it_cannot_redact(app_factory, monkeypatch):
+    from uvicorn.logging import AccessFormatter
+
+    main, _client = app_factory()
+
+    def broken(_target):
+        raise RuntimeError("redaction failed")
+
+    monkeypatch.setattr(main, "_redact_request_target", broken)
+    record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1,
+                               '%s - "%s %s HTTP/%s" %d',
+                               ("a", "GET", f"/{USERINFO_URL}", "1.1", 200), None)
+    assert main._RedactRequestTargets().filter(record)
+    line = AccessFormatter('%(request_line)s', use_colors=False).format(record)
+    assert "[withheld: URL redaction failed]" in line
+    _assert_no_secret(line, "withheld access line")
+
+
+def test_a_bad_forwarded_proto_is_not_echoed(app_factory, caplog, inj_caplog):
+    _main, client = app_factory()
+    with caplog.at_level(logging.DEBUG):
+        resp = client.get("/p", headers={"X-Forwarded-Proto": "tokenSECRET123",
+                                         "X-Forwarded-Host": HOST})
+    assert 400 <= resp.status_code < 500
+    text = _all_log_text(caplog, inj_caplog)
+    assert "X-Forwarded-Proto" in text, text
+    assert "SECRET123" not in text
 
 
 def test_a_record_that_cannot_be_redacted_is_withheld(app_factory):
