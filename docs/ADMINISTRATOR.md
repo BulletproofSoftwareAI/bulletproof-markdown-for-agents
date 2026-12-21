@@ -134,6 +134,15 @@ docker logs -f markdown-for-agents
 The app logs at INFO: fetch attempts, native-vs-converted-vs-rendered decisions,
 Playwright render outcomes, and SSRF blocks.
 
+No log line carries a page URL's query string or credentials. Wherever a line names a
+URL (the uvicorn access line, the `mfa-injection` line's `url=` field, render and
+error lines, exception text) it is `scheme://host[:port]/path`, with any query shown as
+`?[redacted]` and no fragment: the form the a2a-gateway records. A `/md?url=...`
+request appears in the access line as `/md?[redacted]`. The `Fetching` and `doc` lines
+carry the host and `urlhash` (a digest of the full URL) only. A URL with credentials
+(`https://user:password@host/...`) is refused with `400` before it is fetched or
+logged.
+
 ## Tuning
 
 - **Cache.** Raise `CACHE_MAX_SIZE`/`CACHE_TTL` for read-heavy, slowly-changing

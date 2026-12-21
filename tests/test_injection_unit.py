@@ -1114,7 +1114,8 @@ def test_log_line_never_contains_page_content():
     assert "\n" not in line
     assert "verdict=block" in line and "score=90" in line
     assert "urlhash=" in line
-    assert "%3A%2F%2F" in line  # percent-encoded
+    # 1.2.1: the gateway's form, never the query string.
+    assert "url=https://evil.tld/p?[redacted] " in line + " " and "q=1" not in line
 
 
 # ------------------------------------------------------------------- verdict

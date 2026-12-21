@@ -5,6 +5,33 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
+## Unreleased
+
+### Security
+- **Page URLs no longer reach the logs with their query string or credentials.** The
+  converter logged the full page URL: in uvicorn's access line (`/md?url=<page URL>`,
+  or `/<page URL>?<query>`), in the `mfa-injection` line's `url=` field, in the
+  native/render/empty-conversion lines and in exception text (Playwright quotes the URL
+  it was navigating to). A token in the query string, or a password in the URL,
+  therefore landed in journald. Every line that names a URL now shows
+  `scheme://host[:port]/path` with the query as `?[redacted]` and no fragment, the form
+  the a2a-gateway (1.4.1) records; the access line shows `/md?[redacted]`. As a last
+  line of defence, the log handlers the app creates cut any URL found in a message or a
+  traceback to that form. The origin still receives the full URL.
+- **A target URL with credentials (`user:password@host`) is refused with `400`**
+  (`Bad Request: URLs with credentials (user:password@) are refused`) before it is
+  fetched or logged, in path, `/md?url=`, `X-Original-URL` and `X-Forwarded-Host`
+  modes. It used to be fetched, sending the credentials to the origin as Basic auth.
+  `ORIGIN_BACKEND` (sidecar mode, operator configuration) is unchanged. A URL whose
+  port is not a number (`https://user:secret/p`, where the password parses as the port)
+  is refused as invalid (`403`) with a log line that does not quote it.
+
+### Changed
+- The `mfa-injection` line's `url=` field is the readable form above
+  (`url=https://host/path?[redacted]`) instead of the whole URL percent-encoded.
+  Characters other than RFC 3986 path characters are still percent-encoded, so the
+  field stays one token and cannot break a line.
+
 ## 1.2.0 — 2026-12-19
 
 One runtime dependency changed (a security fix). Minor, because `GET /health` gains the
