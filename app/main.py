@@ -152,7 +152,8 @@ class _RedactUrlsInRecord(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
-            _redact_target_args(record)
+            if record.name.startswith("uvicorn"):
+                _redact_target_args(record)
             message = record.getMessage()
             redacted = inj.redact_urls_in_text(message)
             # uvicorn's AccessFormatter unpacks the access line's args, so
@@ -166,7 +167,7 @@ class _RedactUrlsInRecord(logging.Filter):
             if record.stack_info:
                 record.stack_info = inj.redact_urls_in_text(record.stack_info)
         except Exception:
-            record.msg, record.args = "log record withheld: URL redaction failed", None
+            _withhold(record)
             record.exc_info = record.exc_text = record.stack_info = None
         return True
 
@@ -185,8 +186,18 @@ class _RedactRequestTargets(logging.Filter):
         try:
             _redact_target_args(record)
         except Exception:
-            record.msg, record.args = "log record withheld: URL redaction failed", None
+            _withhold(record)
         return True
+
+
+def _withhold(record: logging.LogRecord) -> None:
+    """Replace a record that could not be redacted. uvicorn's AccessFormatter
+    unpacks five arguments, so an access record keeps that shape."""
+    if record.name == "uvicorn.access":
+        record.args = ("-", "-", "[withheld: URL redaction failed]", "-", 0)
+    else:
+        record.msg, record.args = "log record withheld: URL redaction failed", None
+    record.exc_info = record.exc_text = record.stack_info = None
 
 
 # Set on a record once its targets are redacted: the logger filter and the
@@ -245,7 +256,16 @@ def _redact_request_target(target: str) -> str:
     found = _EMBEDDED_URL.search(decoded)
     start = found.start() if found else 0
     prefix, page = decoded[:start], decoded[start:]
-    logged = (inj.redact_url(prefix) if prefix else "") + inj.redact_url(page)
+    if found and "@" in page:
+        # uvicorn has already decoded any %2F, so userinfo whose password
+        # held one ("user:ab%2Fcd@host") reads as an "@" in the path. Drop
+        # everything through the last "@" (log only; path mode refuses the
+        # request itself, from the raw path).
+        scheme = page[:page.index("://")].lower()
+        logged_page = f"{scheme}://" + inj.redact_url("//" + page.rpartition("@")[2])[2:]
+    else:
+        logged_page = inj.redact_url(page)
+    logged = (inj.redact_url(prefix) if prefix else "") + logged_page
     logged = _USERINFO_AFTER_SCHEME.sub(r"\1", logged)
     return logged + (inj.REDACTED_QUERY if query or decoded_query else "")
 
@@ -1557,6 +1577,16 @@ class HeaderControlCharError(ValueError):
     """A target-building header contained an ASCII control character."""
 
 
+def _raw_target(request: Request) -> str:
+    """The URL in a path-mode request's raw path (before percent-decoding),
+    with each percent-escape other than %2F decoded, so "@" written as %40
+    still counts and an encoded "/" still does not end the authority."""
+    raw = request.scope.get("raw_path") or b""
+    text = raw.decode("latin-1").lstrip("/")
+    parts = re.split(r"(%2[Ff])", text)
+    return "".join(p if p.lower() == "%2f" else unquote(p) for p in parts)
+
+
 class UrlCredentialsError(ValueError):
     """The URL to fetch carries userinfo (``user:password@host``)."""
 
@@ -1594,6 +1624,8 @@ async def build_origin_url(request: Request, path: str) -> tuple[str | None, boo
         if request.url.query and not getattr(request.state, "md_query", False):
             url += f"?{request.url.query}"
         _refuse_userinfo(url)
+        if not getattr(request.state, "md_query", False):
+            _refuse_userinfo(_raw_target(request))
         await validate_url_async(url)
         return url, True, "path"
 

@@ -109,11 +109,28 @@ def test_a_fullwidth_at_sign_is_refused_and_never_logged(
     _assert_no_secret(_all_log_text(caplog, inj_caplog), "log records")
 
 
+@pytest.mark.parametrize("raw", [
+    f"/https://user:ab%2Fcdef@{HOST}/p",
+    f"/https://user:ab%2fcdef%40{HOST}/p",
+])
+def test_a_password_holding_an_encoded_slash_is_refused_in_path_mode(
+        app_factory, mock_origin, caplog, inj_caplog, raw):
+    route = mock_origin.route().mock(return_value=html_response(CLEAN_PAGE))
+    _main, client = app_factory()
+    with caplog.at_level(logging.DEBUG):
+        resp = client.get(raw)
+    assert resp.status_code == 400
+    assert not route.called
+    text = _all_log_text(caplog, inj_caplog)
+    assert "cdef" not in text and "user:ab" not in text, text
+
+
 def test_an_at_sign_in_the_path_or_query_is_not_userinfo(app_factory, mock_origin):
     url = f"https://{HOST}/@team/p?mail=a@b.example"
     mock_origin.get(url).mock(return_value=html_response(CLEAN_PAGE))
     _main, client = app_factory()
     assert client.get("/md", params={"url": url}).status_code == 200
+    assert client.get(f"/{url}").status_code == 200
 
 
 def test_a_password_parsed_as_the_port_is_refused_and_never_logged(
@@ -269,6 +286,8 @@ def test_url_scan_is_linear_on_a_long_run_of_letters():
     # Not fetchable (is_url is false), but the caller's credentials still stay out.
     ("/https:/user:secret@h.example/p", b"", "/https:/h.example/p"),
     ("/https%3A//user:secret@h.example/p", b"", "/https%3A//h.example/p"),
+    # A %2F in the password, already decoded by uvicorn: "@" in the path.
+    ("/https://user:ab/cdef@h.example/p", b"t=SECRET123", "/https://h.example/p?[redacted]"),
     ("http://c/https://u@x:secret@h.example/p", b"", "http://c/https://h.example/p"),
     ("http://c/https://user:" + "s" * 600 + "secret@h.example/p", b"",
      "http://c/https://h.example/p"),
@@ -379,6 +398,17 @@ def test_module_handler_writes_the_redacted_line_to_its_stream(app_factory, caps
     assert f"fetch of {LOGGED} failed" in out
     assert "unexpected" in err and f"boom {LOGGED}" in err
     assert "SECRET123" not in out + err and "user:secret" not in out + err
+
+
+def test_an_access_record_that_cannot_be_redacted_keeps_its_shape(app_factory):
+    from uvicorn.logging import AccessFormatter
+
+    main, _client = app_factory()
+    record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1,
+                               '%s - "%s %s HTTP/%s" %d', ("a", "GET", "/x"), None)
+    main._withhold(record)
+    line = AccessFormatter('%(request_line)s', use_colors=False).format(record)
+    assert "[withheld: URL redaction failed]" in line
 
 
 def test_a_record_that_cannot_be_redacted_is_withheld(app_factory):
