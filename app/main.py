@@ -226,7 +226,7 @@ _EMBEDDED_URL = re.compile(r"https?://", re.IGNORECASE)
 # "/https://u:p@h" into "/https:/u:p@h", and a double-encoded target keeps
 # "%3A" after one decode.
 _USERINFO_AFTER_SCHEME = re.compile(
-    r"(?i)([a-z0-9+.\-]{1,32}(?::|%3a)/{1,2})[^/?#@\s]*@")
+    r"(?i)([a-z0-9+.\-]{1,32}(?::|%3a)/{1,2})[^/?#\s]*@")  # through the last "@"
 
 
 def _redact_request_target(target: str) -> str:
@@ -240,7 +240,8 @@ def _redact_request_target(target: str) -> str:
     # The first "?", encoded or not, ends what is logged: everything after it
     # is the fetched URL's query, URL-shaped or not.
     decoded, _, decoded_query = unquote(path).partition("?")
-    decoded = decoded.partition("#")[0]
+    # Userinfo goes before anything is cut to length, so a cut cannot split it.
+    decoded = _USERINFO_AFTER_SCHEME.sub(r"\1", decoded.partition("#")[0])
     found = _EMBEDDED_URL.search(decoded)
     start = found.start() if found else 0
     prefix, page = decoded[:start], decoded[start:]
@@ -299,12 +300,13 @@ def _log_exc(exc: BaseException, limit: int = 512, url: str | None = None) -> st
     spaces and all) cannot carry them; then any URL is cut to its
     ``inj.redact_url`` form, and the result percent-encoded and truncated
     (CISO condition 13). The text is cut to 4096 characters first, which
-    bounds the scan."""
-    text = str(exc)[:4096]
+    bounds the scan; the fetched URL's parts are cut out before that, so the
+    cut cannot split one."""
+    text = str(exc)[:65536]
     if url:
         for secret in _url_secrets(url):
             text = text.replace(secret, "[redacted]")
-    return inj.sanitize_log_value(inj.redact_urls_in_text(text), limit)
+    return inj.sanitize_log_value(inj.redact_urls_in_text(text[:4096]), limit)
 
 
 def _url_secrets(url: str) -> list[str]:

@@ -210,6 +210,8 @@ def test_exception_quoting_the_url_verbatim_is_redacted_with_the_url_given(app_f
     url = f'https://user:secret@{HOST}/p?x="a b"&token=SECRET123'
     text = main._log_exc(RuntimeError(f'navigating to "{url}" failed'), url=url)
     _assert_no_secret(text, "_log_exc")
+    padded = main._log_exc(RuntimeError("x" * 4080 + f' "{url}"'), url=url)
+    _assert_no_secret(padded, "_log_exc across the 4096 cut")
 
 
 def test_forwarded_host_must_be_a_host_and_port(app_factory, mock_origin):
@@ -267,6 +269,9 @@ def test_url_scan_is_linear_on_a_long_run_of_letters():
     # Not fetchable (is_url is false), but the caller's credentials still stay out.
     ("/https:/user:secret@h.example/p", b"", "/https:/h.example/p"),
     ("/https%3A//user:secret@h.example/p", b"", "/https%3A//h.example/p"),
+    ("http://c/https://u@x:secret@h.example/p", b"", "http://c/https://h.example/p"),
+    ("http://c/https://user:" + "s" * 600 + "secret@h.example/p", b"",
+     "http://c/https://h.example/p"),
     ("/health", b"", "/health"),
     ("/stats", b"x=SECRET123", "/stats?[redacted]"),
 ])
