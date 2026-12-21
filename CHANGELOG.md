@@ -5,7 +5,7 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
-## Unreleased
+## 1.2.1 — 2026-12-21
 
 ### Security
 - **Page URLs no longer reach the logs with their query string or credentials.** The

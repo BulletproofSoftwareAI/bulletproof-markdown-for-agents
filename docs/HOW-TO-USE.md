@@ -32,9 +32,13 @@ curl "http://localhost:8090/md?url=https://example.com/some/article"
 
 `?url=` must be an absolute `http(s)` URL, otherwise the service returns **400**.
 
-In every mode a target URL with credentials (`https://user:password@host/...`) is
-refused with **400** before anything is fetched. The query string is sent to the origin
-but never logged: logs show it as `?[redacted]`.
+In the URL-path, `/md?url=`, header and forwarded modes a target URL with credentials
+(`https://user:password@host/...`) is refused with **400** before anything is fetched.
+In URL-path mode the server decodes the path first, so a path with `%2F`, `%3F` or
+`%23` before an `@` is refused the same way; send such a URL as `/md?url=`. A URL whose
+password is read as a port (`https://user:secret/p`) is refused as invalid (**403**).
+The sidecar `ORIGIN_BACKEND` is operator configuration and is not checked. The query
+string is sent to the origin but never logged: logs show it as `?[redacted]`.
 
 ## Mode 2 — Header proxy
 
@@ -113,7 +117,7 @@ token-count / cache probe.
 
 ```bash
 curl http://localhost:8090/health
-# {"status":"ok","version":"1.2.0","playwright":"active", ... }   # "degraded" + playwright "failed" when the browser is down
+# {"status":"ok","version":"1.2.1","playwright":"active", ... }   # "degraded" + playwright "failed" when the browser is down
 
 curl http://localhost:8090/stats
 ```
