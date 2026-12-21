@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import bisect
 import hashlib
+import hmac
 import re
 import secrets
 import unicodedata
@@ -1618,8 +1619,12 @@ REDACTED_QUERY = "?[redacted]"
 # cannot forge a line (CISO condition 13).
 _LOG_URL_SAFE = "/:@[]!$()*+,;-._~%"
 # A URL inside free text, such as an exception message ("navigating to
-# \"https://...\"" from Playwright). Stops at whitespace, quotes and brackets.
-_URL_IN_TEXT = re.compile(r"""[A-Za-z][A-Za-z0-9+.\-]*://[^\s'"<>`]+""")
+# \"https://...\"" from Playwright). It runs to whitespace, a double quote,
+# an angle bracket or a backtick, none of which a URL holds unencoded; a
+# single quote is legal in a URL, so it does not end one (a trailing quote
+# from repr() only lands in the redacted part). The scheme must start a word
+# and is at most 32 characters, so a long run of letters is scanned once.
+_URL_IN_TEXT = re.compile(r"""(?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]{0,31}://[^\s"<>`]+""")
 
 
 def redact_url(url: str, limit: int = 512) -> str:
@@ -1644,6 +1649,8 @@ def redact_url(url: str, limit: int = 512) -> str:
             base = f"{parts.scheme}://{hostport}{parts.path}"
         else:
             base = f"{parts.scheme}:{parts.path}" if parts.scheme else parts.path
+        if not parts.scheme and parts.netloc:
+            base = base[1:]  # scheme-relative "//host/path", not "://host/path"
     except ValueError:  # e.g. an unbalanced '[' in the host
         return "[unparseable-url]"
     return quote(base, safe=_LOG_URL_SAFE)[:limit] + marker
@@ -1655,10 +1662,18 @@ def redact_urls_in_text(text: str) -> str:
     return _URL_IN_TEXT.sub(lambda m: redact_url(m.group(0)), text or "")
 
 
+# Per process: an unkeyed digest of the full URL would let anyone holding
+# the logs confirm a guessed query token (a PIN, a short code) offline.
+_FINGERPRINT_KEY = secrets.token_bytes(32)
+
+
 def url_fingerprint(url: str) -> str:
-    """Stable short digest of the FULL url, logged alongside the truncated form
-    so truncation is not itself an evasion (CISO condition 13)."""
-    return hashlib.sha256((url or "").encode("utf-8", "replace")).hexdigest()[:16]
+    """Short keyed digest of the FULL url, so lines about one URL can be
+    matched and truncation is not itself an evasion (CISO condition 13).
+    Keyed per process (1.2.1): stable until the service restarts, and no
+    use for guessing what the URL held."""
+    return hmac.new(_FINGERPRINT_KEY, (url or "").encode("utf-8", "replace"),
+                    hashlib.sha256).hexdigest()[:16]
 
 
 _YAML_LINE_SEPARATORS = (" ", " ", "")

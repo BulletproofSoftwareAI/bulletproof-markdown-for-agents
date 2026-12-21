@@ -139,7 +139,9 @@ URL (the uvicorn access line, the `mfa-injection` line's `url=` field, render an
 error lines, exception text) it is `scheme://host[:port]/path`, with any query shown as
 `?[redacted]` and no fragment: the form the a2a-gateway records. A `/md?url=...`
 request appears in the access line as `/md?[redacted]`. The `Fetching` and `doc` lines
-carry the host and `urlhash` (a digest of the full URL) only. A URL with credentials
+carry the host and `urlhash` only: a digest of the full URL keyed per process, so it
+matches lines about one URL until the service restarts and cannot be used to guess a
+token. A URL with credentials
 (`https://user:password@host/...`) is refused with `400` before it is fetched or
 logged.
 

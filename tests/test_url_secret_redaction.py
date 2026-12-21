@@ -17,7 +17,7 @@ in several per-request lines. Now:
 import importlib
 import logging
 import sys
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 import pytest
@@ -38,6 +38,10 @@ def _request(client, how: str, url: str):
         return client.get("/md", params={"url": url})
     if how == "path":
         return client.get(f"/{url}")
+    if how == "forwarded":
+        parts = urlsplit(url)
+        return client.get(f"{parts.path}?{parts.query}",
+                          headers={"X-Forwarded-Host": parts.netloc})
     return client.get("/", headers={"X-Original-URL": url})
 
 
@@ -61,7 +65,7 @@ def _assert_response_clean(resp) -> None:
 # ------------------------------------------------------------- userinfo
 
 
-@pytest.mark.parametrize("how", ["md", "path", "header"])
+@pytest.mark.parametrize("how", ["md", "path", "header", "forwarded"])
 def test_url_with_userinfo_is_refused_before_fetch_and_never_logged(
         app_factory, mock_origin, caplog, inj_caplog, how):
     route = mock_origin.route().mock(return_value=html_response(CLEAN_PAGE))
@@ -87,8 +91,22 @@ def test_url_with_userinfo_is_refused_before_fetch_and_never_logged(
 def test_every_userinfo_shape_is_refused(app_factory, mock_origin, url):
     route = mock_origin.route().mock(return_value=html_response(CLEAN_PAGE))
     _main, client = app_factory()
-    assert client.get("/md", params={"url": url}).status_code == 400
+    for how in ("md", "path", "header"):
+        assert _request(client, how, url).status_code == 400, how
     assert not route.called
+
+
+def test_a_fullwidth_at_sign_is_refused_and_never_logged(
+        app_factory, mock_origin, caplog, inj_caplog):
+    """U+FF20 is not "@", but urlparse refuses a netloc that NFKC-normalises
+    to one, and its error quotes the netloc."""
+    route = mock_origin.route().mock(return_value=html_response(CLEAN_PAGE))
+    _main, client = app_factory()
+    with caplog.at_level(logging.DEBUG):
+        resp = client.get("/md", params={"url": f"https://user:secret\uff20{HOST}/p"})
+    assert 400 <= resp.status_code < 500
+    assert not route.called
+    _assert_no_secret(_all_log_text(caplog, inj_caplog), "log records")
 
 
 def test_an_at_sign_in_the_path_or_query_is_not_userinfo(app_factory, mock_origin):
@@ -115,7 +133,7 @@ def test_a_password_parsed_as_the_port_is_refused_and_never_logged(
 # --------------------------------------------------------- query string
 
 
-@pytest.mark.parametrize("how", ["md", "path", "header"])
+@pytest.mark.parametrize("how", ["md", "path", "header", "forwarded"])
 def test_query_token_is_fetched_but_never_logged_or_echoed(
         app_factory, mock_origin, caplog, inj_caplog, how):
     route = mock_origin.get(QUERY_URL).mock(return_value=html_response(CLEAN_PAGE))
@@ -126,7 +144,9 @@ def test_query_token_is_fetched_but_never_logged_or_echoed(
     assert route.called  # the origin still gets its token
     assert "for use in illustrative examples" in resp.text
     _assert_response_clean(resp)
-    _assert_no_secret(_all_log_text(caplog, inj_caplog), "log records")
+    text = _all_log_text(caplog, inj_caplog)
+    assert f"Fetching host={HOST} urlhash=" in text  # the capture is live
+    _assert_no_secret(text, "log records")
     _assert_no_secret(client.get("/stats").text, "/stats")
 
 
@@ -174,10 +194,32 @@ def test_playwright_style_exception_text_is_redacted(app_factory):
     main, _client = app_factory()
     exc = RuntimeError(
         f"Page.goto: net::ERR_NAME_NOT_RESOLVED at {QUERY_URL}\nCall log:\n"
-        f'  - navigating to "{USERINFO_URL}", waiting until "networkidle"')
+        f'  - navigating to "{USERINFO_URL}", waiting until "networkidle"\n'
+        f"  - repr {USERINFO_URL!r} and a quote in the query "
+        f"https://{HOST}/p?a=it's&token=SECRET123")
     text = main._log_exc(exc)
     _assert_no_secret(text, "_log_exc")
     assert inj.sanitize_log_value(LOGGED) in text
+
+
+def test_origin_content_type_quoting_the_url_is_redacted(
+        app_factory, mock_origin, caplog, inj_caplog):
+    mock_origin.get(QUERY_URL).mock(return_value=httpx.Response(
+        200, headers={"content-type": f"application/x-thing; src={QUERY_URL}"},
+        content=b"x"))
+    _main, client = app_factory()
+    with caplog.at_level(logging.DEBUG):
+        assert client.get("/md", params={"url": QUERY_URL}).status_code == 415
+    text = _all_log_text(caplog, inj_caplog)
+    assert "Rejected non-HTML content-type" in text
+    _assert_no_secret(text, "log records")
+
+
+def test_url_scan_is_linear_on_a_long_run_of_letters():
+    import time
+    start = time.perf_counter()
+    inj.redact_urls_in_text("a" * 200_000 + "://x/?t=SECRET123")
+    assert time.perf_counter() - start < 1.0
 
 
 # ------------------------------------------------------------ access log
@@ -189,7 +231,10 @@ def test_playwright_style_exception_text_is_redacted(app_factory):
     (f"/https://user:secret@{HOST}/p", b"token=SECRET123", "/" + LOGGED),
     (f"/https://{HOST}/p", b"token=SECRET123", "/" + LOGGED),
     (f"/https://{HOST}/p?token=SECRET123", b"", "/" + LOGGED),  # %3F in the raw path
+    (f"/prefix/https://user:secret@{HOST}/p", b"token=SECRET123", "/prefix/" + LOGGED),
+    (f"/HTTPS://user:secret@{HOST}/p", b"token=SECRET123", f"/https://{HOST}/p?[redacted]"),
     ("/health", b"", "/health"),
+    ("/stats", b"x=SECRET123", "/stats?[redacted]"),
 ])
 def test_uvicorn_access_line_shows_the_target_in_the_gateway_form(
         app_factory, caplog, path, query, logged):
@@ -205,12 +250,53 @@ def test_uvicorn_access_line_shows_the_target_in_the_gateway_form(
     _assert_no_secret(record.getMessage(), "access line")
 
 
-def test_access_filter_is_installed_once_across_reloads():
+def test_uvicorn_websocket_handshake_line_is_redacted(app_factory, caplog):
+    """uvicorn logs a refused WebSocket handshake on uvicorn.error."""
+    app_factory()
+    scope = {"path": "/md", "query_string": urlencode({"url": USERINFO_URL}).encode()}
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        logging.getLogger("uvicorn.error").info(
+            '%s - "WebSocket %s" 403', "203.0.113.9:5000", get_path_with_query_string(scope))
+    [record] = [r for r in caplog.records if r.name == "uvicorn.error"]
+    assert record.getMessage() == '203.0.113.9:5000 - "WebSocket /md?[redacted]" 403'
+
+
+def test_request_target_filter_is_installed_once_across_reloads():
     import app.main as main
     main = importlib.reload(importlib.reload(main))
-    filters = [f for f in logging.getLogger("uvicorn.access").filters
-               if type(f).__name__ == "_RedactAccessLine"]
-    assert len(filters) == 1 and isinstance(filters[0], main._RedactAccessLine)
+    for name in ("uvicorn.access", "uvicorn.error"):
+        filters = [f for f in logging.getLogger(name).filters
+                   if type(f).__name__ == "_RedactRequestTargets"]
+        assert len(filters) == 1 and isinstance(filters[0], main._RedactRequestTargets)
+
+
+def test_module_handler_writes_the_redacted_line_to_its_stream(app_factory, capsys):
+    """End to end through a handler the module builds (_split_streams)."""
+    main, _client = app_factory()
+    logger = logging.getLogger("test-m4a-redaction")
+    logger.propagate = False
+    main._split_streams(logger, logging.Formatter("%(message)s"))
+    try:
+        logger.warning("fetch of %s failed", USERINFO_URL)
+        try:
+            raise ValueError(f"boom {QUERY_URL}")
+        except ValueError:
+            logger.error("unexpected", exc_info=True)
+    finally:
+        for handler in list(logger.handlers):
+            logger.removeHandler(handler)
+    out, err = capsys.readouterr()
+    assert f"fetch of {LOGGED} failed" in out
+    assert "unexpected" in err and f"boom {LOGGED}" in err
+    assert "SECRET123" not in out + err and "user:secret" not in out + err
+
+
+def test_a_record_that_cannot_be_redacted_is_withheld(app_factory):
+    main, _client = app_factory()
+    record = logging.LogRecord("mfa", logging.INFO, __file__, 1,
+                               "%s %s", (QUERY_URL,), None)  # too few args
+    assert main._RedactUrlsInRecord().filter(record)
+    assert record.getMessage() == "log record withheld: URL redaction failed"
 
 
 # ------------------------------------------------- last line of defence
@@ -218,10 +304,14 @@ def test_access_filter_is_installed_once_across_reloads():
 
 def test_module_handlers_redact_any_url_in_message_and_traceback(app_factory):
     main, _client = app_factory()
+    checked = 0
     for handler in (main._inj_handler, main._inj_err_handler,
                     *logging.getLogger().handlers):
         if handler.__class__ is logging.StreamHandler:
-            assert any(isinstance(f, main._RedactUrlsInRecord) for f in handler.filters)
+            # By name: handlers left by earlier reloads carry an older class object.
+            assert any(type(f).__name__ == "_RedactUrlsInRecord" for f in handler.filters)
+            checked += 1
+    assert checked >= 4  # two mfa-injection handlers, two root handlers
     try:
         raise ValueError(f"boom while reading {USERINFO_URL}")
     except ValueError:
@@ -250,6 +340,7 @@ def test_module_handlers_redact_any_url_in_message_and_traceback(app_factory):
     ("https://h.example/a b\x01c\x7f", "https://h.example/a%20b%01c%7F"),
     ("https://h.example/p?", "https://h.example/p"),
     ("https://[bad/p?x=1", "[unparseable-url]"),
+    ("//h.example/p?x=1", "//h.example/p?[redacted]"),
 ])
 def test_redact_url(url, logged):
     assert inj.redact_url(url) == logged

@@ -142,17 +142,22 @@ class SSRFSafeTransport(httpx.AsyncHTTPTransport):
 
 
 class _RedactUrlsInRecord(logging.Filter):
-    """On every handler this module creates: a URL anywhere in a message or
-    in an exception's text is cut to its ``inj.redact_url`` form
+    """On every handler this module creates: a request target among the
+    arguments (``_redact_request_target``) and a URL anywhere in the message
+    or in an exception's text are cut to the ``inj.redact_url`` form
     (scheme://host[:port]/path, the query as ``?[redacted]``, never
     userinfo). Each log site already logs that form; this catches an
-    exception message or a log site nobody thought of."""
+    exception message or a log site nobody thought of. If redaction itself
+    fails, the record is withheld rather than written as it was."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
+            _redact_target_args(record)
             message = record.getMessage()
             redacted = inj.redact_urls_in_text(message)
-            if redacted != message:
+            # uvicorn's AccessFormatter unpacks the access line's args, so
+            # those keep their shape (their target is already redacted).
+            if redacted != message and record.name != "uvicorn.access":
                 record.msg, record.args = redacted, None
             if record.exc_info and not record.exc_text:
                 record.exc_text = logging.Formatter().formatException(record.exc_info)
@@ -160,30 +165,49 @@ class _RedactUrlsInRecord(logging.Filter):
                 record.exc_text = inj.redact_urls_in_text(record.exc_text)
             if record.stack_info:
                 record.stack_info = inj.redact_urls_in_text(record.stack_info)
-        except Exception:  # a malformed record is logging's to report, not ours
-            pass
+        except Exception:
+            record.msg, record.args = "log record withheld: URL redaction failed", None
+            record.exc_info = record.exc_text = record.stack_info = None
         return True
 
 
-class _RedactAccessLine(logging.Filter):
-    """uvicorn's access line is ``'%s - "%s %s HTTP/%s" %d'`` with the request
-    target, query string included, as the third argument. Here the target
-    carries the page URL: ``/md?url=<page URL>`` or ``/<page URL>?<its
-    query>``. The line keeps the path, with a page URL in it cut to
+class _RedactRequestTargets(logging.Filter):
+    """On the uvicorn loggers themselves. uvicorn passes the request target,
+    query string included and its path percent-quoted, as an argument: the
+    access line ``'%s - "%s %s HTTP/%s" %d'`` and, on ``uvicorn.error``, the
+    WebSocket handshake lines ``'%s - "WebSocket %s" ...'``. Here the target
+    carries the page URL (``/md?url=<page URL>``, ``/<page URL>?<query>``).
+    The line keeps the path, with a page URL in it cut to
     scheme://host[:port]/path, and shows any query as ``?[redacted]``."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        args = record.args
-        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
-            record.args = args[:2] + (_redact_request_target(args[2]),) + args[3:]
+        _redact_target_args(record)
         return True
 
 
+def _redact_target_args(record: logging.LogRecord) -> None:
+    """Every string argument shaped like a request target ("/...")."""
+    args = record.args
+    if isinstance(args, tuple) and any(isinstance(a, str) and a.startswith("/") for a in args):
+        record.args = tuple(_redact_request_target(a)
+                            if isinstance(a, str) and a.startswith("/") else a
+                            for a in args)
+
+
+_EMBEDDED_URL = re.compile(r"https?://", re.IGNORECASE)
+
+
 def _redact_request_target(target: str) -> str:
-    path, _, query = target.partition("?")
-    page = unquote(path)[1:]  # uvicorn percent-quotes the path
-    if is_url(page):
-        return "/" + inj.redact_url(page + (f"?{query}" if query else ""))
+    """``/<prefix>/<page URL>?<query>`` -> the prefix, then the page URL in
+    the ``inj.redact_url`` form; anything else keeps its path, query redacted.
+    The page URL is looked for anywhere in the path, not just after the first
+    "/", so a root_path prefix does not hide it."""
+    path, sep, query = target.partition("?")
+    decoded = unquote(path)  # uvicorn percent-quotes the path
+    found = _EMBEDDED_URL.search(decoded)
+    if found:
+        page = decoded[found.start():] + (f"?{query}" if sep else "")
+        return inj.redact_url(decoded[:found.start()]) + inj.redact_url(page)
     return inj.redact_url(target)
 
 
@@ -221,20 +245,22 @@ for _name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
     _fmt = next((h.formatter for h in _lg.handlers if h.formatter), None)
     if _lg.handlers:
         _split_streams(_lg, _fmt or logging.Formatter("%(levelname)s: %(message)s"))
-# On the logger, not a handler: it covers whatever handlers uvicorn was given.
+# On the loggers, not a handler: it covers whatever handlers uvicorn was given.
 # Replaced rather than added, because the module is reloaded under test.
-_access_lg = logging.getLogger("uvicorn.access")
-for _old in [f for f in _access_lg.filters if type(f).__name__ == "_RedactAccessLine"]:
-    _access_lg.removeFilter(_old)
-_access_lg.addFilter(_RedactAccessLine())
+for _name in ("uvicorn.access", "uvicorn.error"):
+    _lg = logging.getLogger(_name)
+    for _old in [f for f in _lg.filters if type(f).__name__ == "_RedactRequestTargets"]:
+        _lg.removeFilter(_old)
+    _lg.addFilter(_RedactRequestTargets())
 log = logging.getLogger("mfa")
 
 
 def _log_exc(exc: BaseException, limit: int = 512) -> str:
     """An exception's text for a log line: any URL in it cut to its
     ``inj.redact_url`` form (Playwright, for one, quotes the page URL in its
-    errors), then percent-encoded and truncated (CISO condition 13)."""
-    return inj.sanitize_log_value(inj.redact_urls_in_text(str(exc)), limit)
+    errors), then percent-encoded and truncated (CISO condition 13). The text
+    is cut to 4096 characters first, which bounds the scan."""
+    return inj.sanitize_log_value(inj.redact_urls_in_text(str(exc)[:4096]), limit)
 
 # --- mfa-injection logger (spec §3.5, CISO condition 13) -----------------
 # Emits to stdout with the `mfa-injection[pid]:` prefix. The container uses
@@ -436,7 +462,12 @@ def _validated_hostname(url: str) -> str:
     # but makes httpx raise InvalidURL later; refuse it here instead.
     if _CONTROL_CHARS.search(url):
         raise ValueError("Control character in URL")
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        # Constant message: urlparse's quotes the netloc (e.g. a fullwidth
+        # "@" that NFKC-normalises to "@"), userinfo included.
+        raise ValueError("Malformed URL") from None
     if parsed.scheme not in ("http", "https"):
         raise ValueError(f"Blocked scheme: {parsed.scheme}")
     if not parsed.hostname:
@@ -2378,7 +2409,7 @@ async def _fetch_and_convert(*, request: Request, client: httpx.AsyncClient,
         # attacker-chosen Content-Type was a real injection channel. The body
         # is now a static string; the value goes to the log instead.
         log.info("Rejected non-HTML content-type: %s",
-                 inj.sanitize_log_value(content_type, 200))
+                 inj.sanitize_log_value(inj.redact_urls_in_text(content_type[:1024]), 200))
         _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
         return PlainTextResponse("Unsupported content type", status_code=415)
 

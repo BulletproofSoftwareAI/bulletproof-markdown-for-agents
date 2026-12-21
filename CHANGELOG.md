@@ -27,6 +27,11 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
   is refused as invalid (`403`) with a log line that does not quote it.
 
 ### Changed
+- **`urlhash` is keyed per process.** It was an unkeyed SHA-256 prefix of the full URL,
+  query included, so anyone with the logs could confirm a guessed short token offline.
+  It is now an HMAC-SHA-256 prefix under a key drawn at start-up: lines about one URL
+  still share it until the service restarts, but it can no longer be computed from a
+  URL outside the process.
 - The `mfa-injection` line's `url=` field is the readable form above
   (`url=https://host/path?[redacted]`) instead of the whole URL percent-encoded.
   Characters other than RFC 3986 path characters are still percent-encoded, so the
