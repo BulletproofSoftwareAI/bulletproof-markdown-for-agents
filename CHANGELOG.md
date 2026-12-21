@@ -28,6 +28,10 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
   is refused as invalid (`403`) with a log line that does not quote it.
 
 ### Changed
+- `X-Forwarded-Host` must be a host and optional port: a value with `/`, `?`, `#`, `\`
+  or whitespace is refused (`403`), as it would move part of the request path into the
+  fetched URL's query.
+- The `Rejected non-HTML content-type` line no longer carries the origin's value.
 - **`urlhash` is keyed per process.** It was an unkeyed SHA-256 prefix of the full URL,
   query included, so anyone with the logs could confirm a guessed short token offline.
   It is now an HMAC-SHA-256 prefix under a key drawn at start-up: lines about one URL

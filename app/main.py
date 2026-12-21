@@ -236,22 +236,17 @@ def _redact_request_target(target: str) -> str:
     ``inj.redact_url`` form (found anywhere, so a root_path prefix or an
     absolute-form target does not hide it), never a "scheme://userinfo@",
     and any query, encoded or not, as ``?[redacted]``."""
-    path, sep, query = target.partition("?")
-    decoded = unquote(path)
+    path, _, query = target.partition("?")
+    # The first "?", encoded or not, ends what is logged: everything after it
+    # is the fetched URL's query, URL-shaped or not.
+    decoded, _, decoded_query = unquote(path).partition("?")
+    decoded = decoded.partition("#")[0]
     found = _EMBEDDED_URL.search(decoded)
     start = found.start() if found else 0
-    prefix, rest = decoded[:start], decoded[start:]
-    rest_path, rest_sep, rest_query = rest.partition("?")
-    has_query = bool(query) or bool(rest_query)
-    if found:
-        page = inj.redact_url(rest_path)
-    else:
-        page = inj.redact_url(rest_path.partition("#")[0])
-    logged = inj.redact_url(prefix) + page if prefix else page
+    prefix, page = decoded[:start], decoded[start:]
+    logged = (inj.redact_url(prefix) if prefix else "") + inj.redact_url(page)
     logged = _USERINFO_AFTER_SCHEME.sub(r"\1", logged)
-    if has_query and not logged.endswith(inj.REDACTED_QUERY):
-        logged += inj.REDACTED_QUERY
-    return logged
+    return logged + (inj.REDACTED_QUERY if query or decoded_query else "")
 
 
 def _split_streams(logger: logging.Logger, formatter: logging.Formatter) -> None:
@@ -1624,6 +1619,10 @@ async def build_origin_url(request: Request, path: str) -> tuple[str | None, boo
     if not host:
         return None, False, "none"
     _reject_control_chars("X-Forwarded-Host", host)
+    if re.search(r"[/?#\\\s]", host):
+        # A host and optional port only: "example.org?item=" would make the
+        # request path part of a query that no log line shows as one.
+        raise ValueError("Malformed X-Forwarded-Host")
     url = f"{scheme}://{host}/{path}"
     if request.url.query:
         url += f"?{request.url.query}"
@@ -2468,9 +2467,9 @@ async def _fetch_and_convert(*, request: Request, client: httpx.AsyncClient,
         # Verified live: agent chat bridges consume response bodies directly, so an
         # attacker-chosen Content-Type was a real injection channel. The body
         # is now a static string; the value goes to the log instead.
-        # The bare media type only: a parameter could echo the page's query.
-        log.info("Rejected non-HTML content-type: %s",
-                 inj.sanitize_log_value(_media_type(content_type)[:100]))
+        # Constant: the origin chooses the value, and it could echo the page's
+        # query (as a parameter, or as the media type itself).
+        log.info("Rejected non-HTML content-type")
         _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
         return PlainTextResponse("Unsupported content type", status_code=415)
 

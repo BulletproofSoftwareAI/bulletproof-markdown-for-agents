@@ -212,6 +212,17 @@ def test_exception_quoting_the_url_verbatim_is_redacted_with_the_url_given(app_f
     _assert_no_secret(text, "_log_exc")
 
 
+def test_forwarded_host_must_be_a_host_and_port(app_factory, mock_origin):
+    route = mock_origin.route().mock(return_value=html_response(CLEAN_PAGE))
+    _main, client = app_factory()
+    for bad in (f"{HOST}?item=", f"{HOST}/x", f"{HOST}#f", f"{HOST}\\x"):
+        resp = client.get("/SECRET123", headers={"X-Forwarded-Host": bad})
+        assert resp.status_code == 403, bad
+    assert not route.called
+    mock_origin.get(f"https://{HOST}:8443/p").mock(return_value=html_response(CLEAN_PAGE))
+    assert client.get("/p", headers={"X-Forwarded-Host": f"{HOST}:8443"}).status_code == 200
+
+
 def test_origin_content_type_quoting_the_url_is_redacted(
         app_factory, mock_origin, caplog, inj_caplog):
     mock_origin.get(QUERY_URL).mock(return_value=httpx.Response(
@@ -222,6 +233,7 @@ def test_origin_content_type_quoting_the_url_is_redacted(
         assert client.get("/md", params={"url": QUERY_URL}).status_code == 415
     text = _all_log_text(caplog, inj_caplog)
     assert "Rejected non-HTML content-type" in text
+    assert "x-thing" not in text  # the origin's value is not logged at all
     _assert_no_secret(text, "log records")
 
 
@@ -250,6 +262,7 @@ def test_url_scan_is_linear_on_a_long_run_of_letters():
     (f"/HTTPS://user:secret@{HOST}/p", b"token=SECRET123", f"/https://{HOST}/p?[redacted]"),
     # Forwarded and sidecar modes: a decoded "?" in the path starts the query.
     ("/p?token=SECRET123", b"", "/p?[redacted]"),
+    ("/p?next=https://example.org/SECRET123", b"", "/p?[redacted]"),
     (f"/https://user:secret/p", b"token=SECRET123", "/https://user/p?[redacted]"),
     # Not fetchable (is_url is false), but the caller's credentials still stay out.
     ("/https:/user:secret@h.example/p", b"", "/https:/h.example/p"),
