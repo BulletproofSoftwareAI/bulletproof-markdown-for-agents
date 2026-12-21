@@ -24,9 +24,9 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
   modes. In path mode the server decodes the path first, so a password holding an
   encoded `/`, `?` or `#` would end the host early: a path with `%2F`, `%3F` or
   `%23` before an `@` is refused the same way (send such a URL as `/md?url=`). The
-  access line of a request whose target has an `@` anywhere after a `scheme:/` shows
-  the scheme only (`/https://[redacted]`). 1.2.0 fetched such a URL, sending the
-  credentials to the origin as Basic auth.
+  access line of a request whose target holds an `@` anywhere shows no part of the
+  target (`GET /[redacted]`). 1.2.0 fetched such a URL, sending the credentials to
+  the origin as Basic auth.
   `ORIGIN_BACKEND` (sidecar mode, operator configuration) is unchanged. A URL whose
   port is not a number from 0 to 65535 (`https://user:secret/p`, where the password
   parses as the port; or `:99999`, a 400 at fetch time before)

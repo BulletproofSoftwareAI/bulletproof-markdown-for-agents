@@ -305,39 +305,43 @@ def test_url_scan_is_linear_on_a_long_run_of_letters():
 @pytest.mark.parametrize("path, query, logged", [
     ("/md", urlencode({"url": USERINFO_URL}).encode(), "/md?[redacted]"),
     ("/md", urlencode({"url": QUERY_URL}).encode(), "/md?[redacted]"),
-    # Any "@" after the scheme: the scheme only (it may end a password).
-    (f"/https://user:secret@{HOST}/p", b"token=SECRET123", "/https://[redacted]?[redacted]"),
+    # Any "@" in the target: no part of the target (it may end a password).
+    (f"/https://user:secret@{HOST}/p", b"token=SECRET123", "/[redacted]?[redacted]"),
     (f"/https://{HOST}/p", b"token=SECRET123", "/" + LOGGED),
     (f"/https://{HOST}/p?token=SECRET123", b"", "/" + LOGGED),  # %3F in the raw path
     (f"/prefix/https://{HOST}/p", b"token=SECRET123", "/prefix/" + LOGGED),
     (f"/prefix/https://user:secret@{HOST}/p", b"token=SECRET123",
-     "/prefix/https://[redacted]?[redacted]"),
+     "/[redacted]?[redacted]"),
     (f"/HTTPS://{HOST}/p", b"token=SECRET123", f"/https://{HOST}/p?[redacted]"),
-    (f"/HTTPS://user:secret@{HOST}/p", b"token=SECRET123", "/https://[redacted]?[redacted]"),
+    (f"/HTTPS://user:secret@{HOST}/p", b"token=SECRET123", "/[redacted]?[redacted]"),
     # Forwarded and sidecar modes: a decoded "?" in the path starts the query.
     ("/p?token=SECRET123", b"", "/p?[redacted]"),
     ("/p?next=https://example.org/SECRET123", b"", "/p?[redacted]"),
     (f"/https://user:secret/p", b"token=SECRET123", "/https://user/p?[redacted]"),
     # Not fetchable (is_url is false), but the caller's credentials still stay out.
-    ("/https:/user:secret@h.example/p", b"", "/https://[redacted]"),
-    ("/https%3A//user:secret@h.example/p", b"", "/https://[redacted]"),
-    ("/https%3A//user:ab/cdef@h.example/p", b"", "/https://[redacted]"),
+    ("/https:/user:secret@h.example/p", b"", "/[redacted]"),
+    ("/https%3A//user:secret@h.example/p", b"", "/[redacted]"),
+    ("/https%3A//user:ab/cdef@h.example/p", b"", "/[redacted]"),
     # No recognisable scheme: nothing of the target.
     ("/x/user:ab/cdef@h.example/p", b"t=SECRET123", "/[redacted]?[redacted]"),
     ("/@x/https://user:ab@h.example/p", b"", "/[redacted]"),
+    # The separator still encoded, ":" and a decoded "/" in the password.
+    ("/https%3A//x/b:/cdef@h.example/p", b"", "/[redacted]"),
+    # A still-encoded "@".
+    ("/https%3A//user:pw%40h.example/p", b"", "/[redacted]"),
     # A %2F in the password, already decoded by uvicorn: "@" in the path.
-    ("/https://user:ab/cdef@h.example/p", b"t=SECRET123", "/https://[redacted]?[redacted]"),
-    ("/https://user:ab/cd?ef@h.example/p", b"", "/https://[redacted]?[redacted]"),
-    ("/https://user:ab/cd#ef@h.example/p", b"", "/https://[redacted]"),
-    ("/https://h.example/@team/p", b"", "/https://[redacted]"),
-    # A scheme-like run inside the password cannot hide the "@".
-    ("/https://user:ab/x:/cdef@h.example/p", b"", "/https://[redacted]"),
+    ("/https://user:ab/cdef@h.example/p", b"t=SECRET123", "/[redacted]?[redacted]"),
+    ("/https://user:ab/cd?ef@h.example/p", b"", "/[redacted]?[redacted]"),
+    ("/https://user:ab/cd#ef@h.example/p", b"", "/[redacted]"),
+    ("/https://h.example/@team/p", b"", "/[redacted]"),
+    # A scheme-like run inside the password; an encoded scheme separator.
+    ("/https://user:ab/x:/cdef@h.example/p", b"", "/[redacted]"),
     # Single slash (a slash-merging proxy) and any scheme.
-    ("/https:/user:ab/cdef@h.example/p", b"", "/https://[redacted]"),
-    ("/ftp://user:ab/cdef@h.example/p", b"", "/ftp://[redacted]"),
+    ("/https:/user:ab/cdef@h.example/p", b"", "/[redacted]"),
+    ("/ftp://user:ab/cdef@h.example/p", b"", "/[redacted]"),
     ("http://c/https://h.example/p", b"", "http://c/https://h.example/p"),
-    ("http://c/https://u@x:secret@h.example/p", b"", "http://[redacted]"),
-    ("http://c/https://user:" + "s" * 600 + "secret@h.example/p", b"", "http://[redacted]"),
+    ("http://c/https://u@x:secret@h.example/p", b"", "/[redacted]"),
+    ("http://c/https://user:" + "s" * 600 + "secret@h.example/p", b"", "/[redacted]"),
     ("/health", b"", "/health"),
     ("/stats", b"x=SECRET123", "/stats?[redacted]"),
 ])
@@ -365,7 +369,7 @@ def test_absolute_form_target_in_the_access_line_is_redacted(app_factory, caplog
             '%s - "%s %s HTTP/%s" %d', "203.0.113.9:5000", "GET", target, "1.1", 400)
     [record] = [r for r in caplog.records if r.name == "uvicorn.access"]
     assert record.getMessage() == (
-        '203.0.113.9:5000 - "GET http://[redacted]?[redacted] HTTP/1.1" 400')
+        '203.0.113.9:5000 - "GET /[redacted]?[redacted] HTTP/1.1" 400')
 
 
 def test_access_line_through_uvicorns_formatter_and_the_module_handler(app_factory, capsys):
@@ -391,7 +395,7 @@ def test_access_line_through_uvicorns_formatter_and_the_module_handler(app_facto
             access.addHandler(handler)
         access.propagate, access.level = saved[1], saved[2]
     out, _err = capsys.readouterr()
-    assert '203.0.113.9:5000 - "GET /https://[redacted]?[redacted] HTTP/1.1" 400' in out
+    assert '203.0.113.9:5000 - "GET /[redacted]?[redacted] HTTP/1.1" 400' in out
     _assert_no_secret(out, "access line")
 
 

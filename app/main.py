@@ -232,17 +232,6 @@ def _redact_target_args(record: logging.LogRecord) -> None:
 
 
 _EMBEDDED_URL = re.compile(r"https?://", re.IGNORECASE)
-# Any "scheme:/" in a request target, single slash included (a proxy that
-# merges slashes); the scheme is capped, so the scan stays linear.
-_SCHEME_IN_TARGET = re.compile(
-    r"(?i)(?<![a-z0-9+.\-])([a-z][a-z0-9+.\-]{0,31})(?::|%3a)/")
-# "scheme://user:password@" anywhere in a decoded target, e.g. a page URL
-# nested in the path of an absolute-form request target.
-# One slash or an encoded colon too: a slash-merging proxy turns
-# "/https://u:p@h" into "/https:/u:p@h", and a double-encoded target keeps
-# "%3A" after one decode.
-_USERINFO_AFTER_SCHEME = re.compile(
-    r"(?i)([a-z0-9+.\-]{1,32}(?::|%3a)/{1,2})[^/?#\s]*@")  # through the last "@"
 
 
 def _redact_request_target(target: str) -> str:
@@ -250,38 +239,26 @@ def _redact_request_target(target: str) -> str:
     path, and a decoded "?" is where the fetched URL's query starts in path,
     forwarded and sidecar modes), the first page URL in it cut to the
     ``inj.redact_url`` form (found anywhere, so a root_path prefix or an
-    absolute-form target does not hide it), never a "scheme://userinfo@",
-    and any query, encoded or not, as ``?[redacted]``."""
+    absolute-form target does not hide it), nothing of a target holding an
+    "@", and any query, encoded or not, as ``?[redacted]``."""
     path, _, query = target.partition("?")
     full = unquote(path)
     # The first "?", encoded or not, ends what is logged: everything after it
     # is the fetched URL's query, URL-shaped or not.
     decoded, _, decoded_query = full.partition("?")
     head = decoded.partition("#")[0]
-    if "@" in full:
-        # An "@" anywhere in the decoded target (path, query or fragment).
-        # uvicorn has already decoded any %2F, %3F or %23, so a password
-        # holding one ("user:ab%2Fcd@host") cannot be told from an "@" in
-        # the path: the access line keeps only what precedes the first
-        # "scheme:/" (when that holds no "@") and the scheme, else nothing.
-        # The app's own lines name the host ("Fetching host="). Decided
-        # before any userinfo is stripped, so nothing inside a password can
-        # steer it.
-        page_at = _SCHEME_IN_TARGET.search(head)
-        if page_at and "@" not in head[:page_at.start()]:
-            prefix = head[:page_at.start()]
-            logged = ((inj.redact_url(prefix) if prefix else "")
-                      + page_at.group(1).lower() + "://[redacted]")
-        else:
-            logged = "/[redacted]"
-        return logged + (inj.REDACTED_QUERY if query or decoded_query else "")
-    # Userinfo goes before anything is cut to length, so a cut cannot split it.
-    decoded = _USERINFO_AFTER_SCHEME.sub(r"\1", head)
-    found = _EMBEDDED_URL.search(decoded)
+    if "@" in full or "%40" in full.lower():
+        # An "@" (or a still-encoded one) anywhere in the decoded target:
+        # path, query or fragment. uvicorn has already decoded any %2F, %3F
+        # or %23, so a password holding one ("user:ab%2Fcd@host") cannot be
+        # told from an "@" in the path, and nothing before the "@" can be
+        # trusted to be free of it: the access line shows no part of the
+        # target. The app's own lines name the host ("Fetching host=").
+        return "/[redacted]" + (inj.REDACTED_QUERY if query or decoded_query else "")
+    found = _EMBEDDED_URL.search(head)
     start = found.start() if found else 0
-    prefix, page = decoded[:start], decoded[start:]
+    prefix, page = head[:start], head[start:]
     logged = (inj.redact_url(prefix) if prefix else "") + inj.redact_url(page)
-    logged = _USERINFO_AFTER_SCHEME.sub(r"\1", logged)
     return logged + (inj.REDACTED_QUERY if query or decoded_query else "")
 
 
