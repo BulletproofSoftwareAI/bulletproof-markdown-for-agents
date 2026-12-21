@@ -112,20 +112,48 @@ def test_a_fullwidth_at_sign_is_refused_and_never_logged(
 @pytest.mark.parametrize("raw", [
     f"/https://user:ab%2Fcdef@{HOST}/p",
     f"/https://user:ab%2fcdef%40{HOST}/p",
-    f"/https://user:ab%2Fcd%3Fef@{HOST}/p",
+    f"/https://user:12%2Fcdef@{HOST}/p",
+    f"/https://user:12%3Fcdef@{HOST}/p",
+    f"/https://user:12%23cdef@{HOST}/p",
+    f"/https://{HOST}:443%2Fcdef@{HOST}/p",
 ])
-def test_a_password_holding_an_encoded_slash_is_not_fetched_or_logged_in_path_mode(
+def test_a_password_holding_an_encoded_delimiter_is_refused_in_path_mode(
         app_factory, mock_origin, caplog, inj_caplog, raw):
-    """The server decodes the path, so the host ends at the decoded "/": the
-    URL is invalid (or names a host "user"), never fetched with credentials."""
+    """The server decodes the path, so the authority would end at the decoded
+    "/", "?" or "#" (with a numeric password prefix it is even a valid port):
+    refused as credentials from the raw path, never fetched or logged."""
     route = mock_origin.route().mock(return_value=html_response(CLEAN_PAGE))
     _main, client = app_factory()
     with caplog.at_level(logging.DEBUG):
         resp = client.get(raw)
-    assert 400 <= resp.status_code < 500
+    assert resp.status_code == 400
+    assert "credentials" in resp.text
     assert not route.called
     text = _all_log_text(caplog, inj_caplog)
-    assert "cdef" not in text and "user:ab" not in text and "ef@" not in text, text
+    assert "URL carries credentials" in text, text
+    assert "cdef" not in text and "user:ab" not in text and "user:12" not in text, text
+
+
+@pytest.mark.parametrize("raw", [
+    f"/https://{HOST}/@team/p",
+    f"/https://{HOST}/a%2Fb/p",
+    f"/https://{HOST}/a%40b/p",
+    f"/https://{HOST}/%E2%82%AC/p",
+])
+def test_legitimate_path_mode_urls_are_not_refused(app_factory, mock_origin, raw):
+    mock_origin.route().mock(return_value=html_response(CLEAN_PAGE))
+    _main, client = app_factory()
+    assert client.get(raw).status_code == 200
+
+
+def test_a_token_parsed_as_a_scheme_is_not_logged(app_factory, mock_origin, caplog, inj_caplog):
+    _main, client = app_factory()
+    with caplog.at_level(logging.DEBUG):
+        resp = client.get("/", headers={"X-Original-URL": "tokenSECRET123:pw@pages.example.org/p"})
+    assert 400 <= resp.status_code < 500
+    text = _all_log_text(caplog, inj_caplog)
+    assert "Blocked%20scheme%3A%20%5Bother%5D" in text, text
+    assert "SECRET123" not in text
 
 
 def test_an_at_sign_in_the_path_or_query_is_not_userinfo(app_factory, mock_origin):
@@ -277,26 +305,35 @@ def test_url_scan_is_linear_on_a_long_run_of_letters():
 @pytest.mark.parametrize("path, query, logged", [
     ("/md", urlencode({"url": USERINFO_URL}).encode(), "/md?[redacted]"),
     ("/md", urlencode({"url": QUERY_URL}).encode(), "/md?[redacted]"),
-    (f"/https://user:secret@{HOST}/p", b"token=SECRET123", "/" + LOGGED),
+    # Any "@" after the scheme: the scheme only (it may end a password).
+    (f"/https://user:secret@{HOST}/p", b"token=SECRET123", "/https://[redacted]?[redacted]"),
     (f"/https://{HOST}/p", b"token=SECRET123", "/" + LOGGED),
     (f"/https://{HOST}/p?token=SECRET123", b"", "/" + LOGGED),  # %3F in the raw path
-    (f"/prefix/https://user:secret@{HOST}/p", b"token=SECRET123", "/prefix/" + LOGGED),
-    (f"/HTTPS://user:secret@{HOST}/p", b"token=SECRET123", f"/https://{HOST}/p?[redacted]"),
+    (f"/prefix/https://{HOST}/p", b"token=SECRET123", "/prefix/" + LOGGED),
+    (f"/prefix/https://user:secret@{HOST}/p", b"token=SECRET123",
+     "/prefix/https://[redacted]?[redacted]"),
+    (f"/HTTPS://{HOST}/p", b"token=SECRET123", f"/https://{HOST}/p?[redacted]"),
+    (f"/HTTPS://user:secret@{HOST}/p", b"token=SECRET123", "/https://[redacted]?[redacted]"),
     # Forwarded and sidecar modes: a decoded "?" in the path starts the query.
     ("/p?token=SECRET123", b"", "/p?[redacted]"),
     ("/p?next=https://example.org/SECRET123", b"", "/p?[redacted]"),
     (f"/https://user:secret/p", b"token=SECRET123", "/https://user/p?[redacted]"),
     # Not fetchable (is_url is false), but the caller's credentials still stay out.
-    ("/https:/user:secret@h.example/p", b"", "/https:/h.example/p"),
+    ("/https:/user:secret@h.example/p", b"", "/https://[redacted]"),
     ("/https%3A//user:secret@h.example/p", b"", "/https%3A//h.example/p"),
     # A %2F in the password, already decoded by uvicorn: "@" in the path.
     ("/https://user:ab/cdef@h.example/p", b"t=SECRET123", "/https://[redacted]?[redacted]"),
     ("/https://user:ab/cd?ef@h.example/p", b"", "/https://[redacted]?[redacted]"),
     ("/https://user:ab/cd#ef@h.example/p", b"", "/https://[redacted]"),
     ("/https://h.example/@team/p", b"", "/https://[redacted]"),
-    ("http://c/https://u@x:secret@h.example/p", b"", "http://c/https://h.example/p"),
-    ("http://c/https://user:" + "s" * 600 + "secret@h.example/p", b"",
-     "http://c/https://h.example/p"),
+    # A scheme-like run inside the password cannot hide the "@".
+    ("/https://user:ab/x:/cdef@h.example/p", b"", "/https://[redacted]"),
+    # Single slash (a slash-merging proxy) and any scheme.
+    ("/https:/user:ab/cdef@h.example/p", b"", "/https://[redacted]"),
+    ("/ftp://user:ab/cdef@h.example/p", b"", "/ftp://[redacted]"),
+    ("http://c/https://h.example/p", b"", "http://c/https://h.example/p"),
+    ("http://c/https://u@x:secret@h.example/p", b"", "http://[redacted]"),
+    ("http://c/https://user:" + "s" * 600 + "secret@h.example/p", b"", "http://[redacted]"),
     ("/health", b"", "/health"),
     ("/stats", b"x=SECRET123", "/stats?[redacted]"),
 ])
@@ -324,7 +361,7 @@ def test_absolute_form_target_in_the_access_line_is_redacted(app_factory, caplog
             '%s - "%s %s HTTP/%s" %d', "203.0.113.9:5000", "GET", target, "1.1", 400)
     [record] = [r for r in caplog.records if r.name == "uvicorn.access"]
     assert record.getMessage() == (
-        f'203.0.113.9:5000 - "GET http://converter:8090/https://{HOST}/p?[redacted] HTTP/1.1" 400')
+        '203.0.113.9:5000 - "GET http://[redacted]?[redacted] HTTP/1.1" 400')
 
 
 def test_access_line_through_uvicorns_formatter_and_the_module_handler(app_factory, capsys):
@@ -350,7 +387,7 @@ def test_access_line_through_uvicorns_formatter_and_the_module_handler(app_facto
             access.addHandler(handler)
         access.propagate, access.level = saved[1], saved[2]
     out, _err = capsys.readouterr()
-    assert f'203.0.113.9:5000 - "GET /{LOGGED} HTTP/1.1" 400' in out
+    assert '203.0.113.9:5000 - "GET /https://[redacted]?[redacted] HTTP/1.1" 400' in out
     _assert_no_secret(out, "access line")
 
 

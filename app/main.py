@@ -194,6 +194,7 @@ def _withhold(record: logging.LogRecord) -> None:
     """Replace a record that could not be redacted. uvicorn's AccessFormatter
     unpacks five arguments, so an access record keeps that shape."""
     if record.name == "uvicorn.access":
+        record.msg = '%s - "%s %s HTTP/%s" %d'
         record.args = ("-", "-", "[withheld: URL redaction failed]", "-", 0)
     else:
         record.msg, record.args = "log record withheld: URL redaction failed", None
@@ -231,6 +232,9 @@ def _redact_target_args(record: logging.LogRecord) -> None:
 
 
 _EMBEDDED_URL = re.compile(r"https?://", re.IGNORECASE)
+# Any "scheme:/" in a request target, single slash included (a proxy that
+# merges slashes); the scheme is capped, so the scan stays linear.
+_SCHEME_IN_TARGET = re.compile(r"(?i)(?<![a-z0-9+.\-])([a-z][a-z0-9+.\-]{0,31}):/")
 # "scheme://user:password@" anywhere in a decoded target, e.g. a page URL
 # nested in the path of an absolute-form request target.
 # One slash or an encoded colon too: a slash-merging proxy turns
@@ -252,23 +256,25 @@ def _redact_request_target(target: str) -> str:
     # The first "?", encoded or not, ends what is logged: everything after it
     # is the fetched URL's query, URL-shaped or not.
     decoded, _, decoded_query = full.partition("?")
+    head = decoded.partition("#")[0]
+    page_at = _SCHEME_IN_TARGET.search(head)
+    if page_at and "@" in full[page_at.start():]:
+        # An "@" anywhere after a "scheme:/" (path, query or fragment, as
+        # decoded). uvicorn has already decoded any %2F, %3F or %23, so a
+        # password holding one ("user:ab%2Fcd@host") cannot be told from an
+        # "@" in the path: the access line keeps the scheme only. The app's
+        # own lines name the host ("Fetching host="). Decided before any
+        # userinfo is stripped, so nothing inside a password can steer it.
+        prefix = _USERINFO_AFTER_SCHEME.sub(r"\1", head[:page_at.start()])
+        logged = ((inj.redact_url(prefix) if prefix else "")
+                  + page_at.group(1).lower() + "://[redacted]")
+        return logged + (inj.REDACTED_QUERY if query or decoded_query else "")
     # Userinfo goes before anything is cut to length, so a cut cannot split it.
-    decoded = _USERINFO_AFTER_SCHEME.sub(r"\1", decoded.partition("#")[0])
+    decoded = _USERINFO_AFTER_SCHEME.sub(r"\1", head)
     found = _EMBEDDED_URL.search(decoded)
     start = found.start() if found else 0
     prefix, page = decoded[:start], decoded[start:]
-    whole = _USERINFO_AFTER_SCHEME.sub(r"\1", full)  # decoded ?, # kept
-    in_whole = _EMBEDDED_URL.search(whole)
-    if found and in_whole and "@" in whole[in_whole.start():]:
-        # An "@" anywhere in the page URL's decoded path. uvicorn has already
-        # decoded any %2F, %3F or %23, so a password holding one
-        # ("user:ab%2Fcd@host") cannot be told from an "@" in the path:
-        # the access line keeps the scheme only. The app's own lines name
-        # the host ("Fetching host=").
-        logged_page = page[:page.index("://")].lower() + "://[redacted]"
-    else:
-        logged_page = inj.redact_url(page)
-    logged = (inj.redact_url(prefix) if prefix else "") + logged_page
+    logged = (inj.redact_url(prefix) if prefix else "") + inj.redact_url(page)
     logged = _USERINFO_AFTER_SCHEME.sub(r"\1", logged)
     return logged + (inj.REDACTED_QUERY if query or decoded_query else "")
 
@@ -549,7 +555,7 @@ def _validated_hostname(url: str) -> str:
         # "@" that NFKC-normalises to "@"), userinfo included.
         raise ValueError("Malformed URL") from None
     if parsed.scheme not in ("http", "https"):
-        raise ValueError(f"Blocked scheme: {parsed.scheme}")
+        raise ValueError(f"Blocked scheme: {_scheme_name(parsed.scheme)}")
     if not parsed.hostname:
         raise ValueError("No hostname in URL")
     try:
@@ -1487,7 +1493,7 @@ async def _block_internal_requests(route):
         return
     try:
         if scheme not in ("http", "https"):
-            raise ValueError(f"Blocked scheme: {scheme}")
+            raise ValueError(f"Blocked scheme: {_scheme_name(scheme)}")
         status, headers, body = await _fetch_subresource(route.request)
     except Exception as exc:
         log.warning("Playwright SSRF blocked sub-resource: %s (%s)",
@@ -1584,6 +1590,16 @@ class UrlCredentialsError(ValueError):
     """The URL to fetch carries userinfo (``user:password@host``)."""
 
 
+_NAMED_SCHEMES = frozenset({"file", "ftp", "gopher", "data", "javascript", "blob",
+                            "ws", "wss", "mailto", "chrome", "about", "dict", "ldap"})
+
+
+def _scheme_name(scheme: str) -> str:
+    """A blocked scheme as logged: a well-known name, or "[other]" (a "scheme"
+    parsed from "token:secret@host" is the caller's token)."""
+    return scheme if scheme.lower() in _NAMED_SCHEMES else "[other]"
+
+
 def _refuse_userinfo(url: str) -> None:
     """A caller-supplied URL with credentials is refused before it is fetched
     or logged: a password in the URL would otherwise go to the origin as
@@ -1592,6 +1608,20 @@ def _refuse_userinfo(url: str) -> None:
     first "/", "?" or "#", which is what urlsplit calls the netloc)."""
     rest = url.split("//", 1)[1] if "//" in url else ""
     if "@" in re.split(r"[/?#]", rest, maxsplit=1)[0]:
+        raise UrlCredentialsError("URL carries credentials (userinfo)")
+
+
+def _refuse_ambiguous_userinfo(raw_path: bytes) -> None:
+    """Path mode receives the page URL percent-decoded by the server, so a
+    password holding an encoded "/", "?" or "#" ("user:ab%2Fcd@host") ends
+    the authority early and the rest reads as path, query or fragment: the
+    credentials would reach the fetch and the logs as a host, port and path.
+    Such a target (any %2F, %3F or %23 before an "@" or %40 in the raw path)
+    is refused as carrying credentials. A URL that needs both can be sent
+    as /md?url=, whose parameter is decoded exactly once."""
+    text = raw_path.decode("latin-1").lower()
+    cuts = [i for i in (text.find("%2f"), text.find("%3f"), text.find("%23")) if i >= 0]
+    if cuts and ("@" in text[min(cuts):] or "%40" in text[min(cuts):]):
         raise UrlCredentialsError("URL carries credentials (userinfo)")
 
 
@@ -1617,6 +1647,8 @@ async def build_origin_url(request: Request, path: str) -> tuple[str | None, boo
         if request.url.query and not getattr(request.state, "md_query", False):
             url += f"?{request.url.query}"
         _refuse_userinfo(url)
+        if not getattr(request.state, "md_query", False):
+            _refuse_ambiguous_userinfo(request.scope.get("raw_path") or b"")
         await validate_url_async(url)
         return url, True, "path"
 
