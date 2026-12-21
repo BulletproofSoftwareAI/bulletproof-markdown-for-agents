@@ -23,7 +23,8 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
   fetched or logged, in path, `/md?url=`, `X-Original-URL` and `X-Forwarded-Host`
   modes. It used to be fetched, sending the credentials to the origin as Basic auth.
   `ORIGIN_BACKEND` (sidecar mode, operator configuration) is unchanged. A URL whose
-  port is not a number (`https://user:secret/p`, where the password parses as the port)
+  port is not a number from 0 to 65535 (`https://user:secret/p`, where the password
+  parses as the port; or `:99999`, a 400 at fetch time before)
   is refused as invalid (`403`) with a log line that does not quote it.
 
 ### Changed

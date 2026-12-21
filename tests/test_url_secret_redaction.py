@@ -202,6 +202,16 @@ def test_playwright_style_exception_text_is_redacted(app_factory):
     assert inj.sanitize_log_value(LOGGED) in text
 
 
+def test_exception_quoting_the_url_verbatim_is_redacted_with_the_url_given(app_factory):
+    """A library may quote the URL exactly as given, quotes and spaces
+    included, which ends any URL scan early; the URL's own query and
+    userinfo are cut out first."""
+    main, _client = app_factory()
+    url = f'https://user:secret@{HOST}/p?x="a b"&token=SECRET123'
+    text = main._log_exc(RuntimeError(f'navigating to "{url}" failed'), url=url)
+    _assert_no_secret(text, "_log_exc")
+
+
 def test_origin_content_type_quoting_the_url_is_redacted(
         app_factory, mock_origin, caplog, inj_caplog):
     mock_origin.get(QUERY_URL).mock(return_value=httpx.Response(
@@ -213,6 +223,11 @@ def test_origin_content_type_quoting_the_url_is_redacted(
     text = _all_log_text(caplog, inj_caplog)
     assert "Rejected non-HTML content-type" in text
     _assert_no_secret(text, "log records")
+
+
+def test_url_glued_to_a_long_word_is_still_redacted():
+    assert "SECRET123" not in inj.redact_urls_in_text(
+        "x" * 40 + "https://user:secret@h.example/?t=SECRET123")
 
 
 def test_url_scan_is_linear_on_a_long_run_of_letters():
@@ -233,6 +248,12 @@ def test_url_scan_is_linear_on_a_long_run_of_letters():
     (f"/https://{HOST}/p?token=SECRET123", b"", "/" + LOGGED),  # %3F in the raw path
     (f"/prefix/https://user:secret@{HOST}/p", b"token=SECRET123", "/prefix/" + LOGGED),
     (f"/HTTPS://user:secret@{HOST}/p", b"token=SECRET123", f"/https://{HOST}/p?[redacted]"),
+    # Forwarded and sidecar modes: a decoded "?" in the path starts the query.
+    ("/p?token=SECRET123", b"", "/p?[redacted]"),
+    (f"/https://user:secret/p", b"token=SECRET123", "/https://user/p?[redacted]"),
+    # Not fetchable (is_url is false), but the caller's credentials still stay out.
+    ("/https:/user:secret@h.example/p", b"", "/https:/h.example/p"),
+    ("/https%3A//user:secret@h.example/p", b"", "/https%3A//h.example/p"),
     ("/health", b"", "/health"),
     ("/stats", b"x=SECRET123", "/stats?[redacted]"),
 ])
@@ -250,6 +271,57 @@ def test_uvicorn_access_line_shows_the_target_in_the_gateway_form(
     _assert_no_secret(record.getMessage(), "access line")
 
 
+def test_absolute_form_target_in_the_access_line_is_redacted(app_factory, caplog):
+    """h11 accepts "GET http://converter/https://user:secret@.../p?..." too."""
+    app_factory()
+    target = (f"http%3A//converter:8090/https%3A//user%3Asecret%40{HOST}/p"
+              "?token=SECRET123")
+    with caplog.at_level(logging.INFO, logger="uvicorn.access"):
+        logging.getLogger("uvicorn.access").info(
+            '%s - "%s %s HTTP/%s" %d', "203.0.113.9:5000", "GET", target, "1.1", 400)
+    [record] = [r for r in caplog.records if r.name == "uvicorn.access"]
+    assert record.getMessage() == (
+        f'203.0.113.9:5000 - "GET http://converter:8090/https://{HOST}/p?[redacted] HTTP/1.1" 400')
+
+
+def test_access_line_through_uvicorns_formatter_and_the_module_handler(app_factory, capsys):
+    """Logger filter, then the handler _split_streams builds, then uvicorn's
+    own AccessFormatter, which unpacks the five arguments."""
+    from uvicorn.logging import AccessFormatter
+
+    main, _client = app_factory()
+    access = logging.getLogger("uvicorn.access")
+    saved = (list(access.handlers), access.propagate, access.level)
+    access.propagate = False
+    access.setLevel(logging.INFO)
+    main._split_streams(access, AccessFormatter(
+        '%(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False))
+    try:
+        scope = {"path": f"/https://user:secret@{HOST}/p", "query_string": b"token=SECRET123"}
+        access.info('%s - "%s %s HTTP/%s" %d', "203.0.113.9:5000", "GET",
+                    get_path_with_query_string(scope), "1.1", 400)
+    finally:
+        for handler in list(access.handlers):
+            access.removeHandler(handler)
+        for handler in saved[0]:
+            access.addHandler(handler)
+        access.propagate, access.level = saved[1], saved[2]
+    out, _err = capsys.readouterr()
+    assert f'203.0.113.9:5000 - "GET /{LOGGED} HTTP/1.1" 400' in out
+    _assert_no_secret(out, "access line")
+
+
+def test_asgi_trace_scope_is_reduced_to_a_redacted_path(app_factory, caplog):
+    app_factory()
+    scope = {"type": "http", "method": "GET", "path": "/md",
+             "query_string": urlencode({"url": USERINFO_URL}).encode(),
+             "headers": [(b"x-original-url", USERINFO_URL.encode())]}
+    with caplog.at_level(5, logger="uvicorn.asgi"):
+        logging.getLogger("uvicorn.asgi").log(5, "%s [%d] Started scope=%s", "ASGI", 1, scope)
+    [record] = [r for r in caplog.records if r.name == "uvicorn.asgi"]
+    assert record.getMessage() == "ASGI [1] Started scope={type: http, method: GET, path: /md?[redacted]}"
+
+
 def test_uvicorn_websocket_handshake_line_is_redacted(app_factory, caplog):
     """uvicorn logs a refused WebSocket handshake on uvicorn.error."""
     app_factory()
@@ -264,7 +336,7 @@ def test_uvicorn_websocket_handshake_line_is_redacted(app_factory, caplog):
 def test_request_target_filter_is_installed_once_across_reloads():
     import app.main as main
     main = importlib.reload(importlib.reload(main))
-    for name in ("uvicorn.access", "uvicorn.error"):
+    for name in ("uvicorn.access", "uvicorn.error", "uvicorn.asgi"):
         filters = [f for f in logging.getLogger(name).filters
                    if type(f).__name__ == "_RedactRequestTargets"]
         assert len(filters) == 1 and isinstance(filters[0], main._RedactRequestTargets)

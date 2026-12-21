@@ -1622,9 +1622,10 @@ _LOG_URL_SAFE = "/:@[]!$()*+,;-._~%"
 # \"https://...\"" from Playwright). It runs to whitespace, a double quote,
 # an angle bracket or a backtick, none of which a URL holds unencoded; a
 # single quote is legal in a URL, so it does not end one (a trailing quote
-# from repr() only lands in the redacted part). The scheme must start a word
-# and is at most 32 characters, so a long run of letters is scanned once.
-_URL_IN_TEXT = re.compile(r"""(?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]{0,31}://[^\s"<>`]+""")
+# from repr() only lands in the redacted part). The scheme part is the at
+# most 32 scheme characters before "://", so every start position costs at
+# most 32 steps (linear), and a URL glued to a long word is still found.
+_URL_IN_TEXT = re.compile(r"""[A-Za-z0-9+.\-]{1,32}://[^\s"<>`]+""")
 
 
 def redact_url(url: str, limit: int = 512) -> str:
