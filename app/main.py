@@ -34,7 +34,7 @@ from collections import OrderedDict, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import hashlib
 import threading
@@ -140,6 +140,128 @@ class SSRFSafeTransport(httpx.AsyncHTTPTransport):
             network_backend=network_backend or PinnedDNSBackend(),
         )
 
+
+class _RedactUrlsInRecord(logging.Filter):
+    """On every handler this module creates: request targets among the
+    arguments (``_redact_target_args``) and a URL anywhere in the message or
+    in an exception's text are cut to the ``inj.redact_url`` form
+    (scheme://host[:port]/path, the query as ``?[redacted]``, never
+    userinfo). Each log site already logs that form; this catches an
+    exception message or a log site nobody thought of. If redaction itself
+    fails, the record is withheld rather than written as it was."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            if record.name.startswith("uvicorn"):
+                _redact_target_args(record)
+            message = record.getMessage()
+            redacted = inj.redact_urls_in_text(message)
+            # uvicorn's AccessFormatter unpacks the access line's args, so
+            # those keep their shape (their target is already redacted).
+            if redacted != message and record.name != "uvicorn.access":
+                record.msg, record.args = redacted, None
+            if record.exc_info and not record.exc_text:
+                record.exc_text = logging.Formatter().formatException(record.exc_info)
+            if record.exc_text:
+                record.exc_text = inj.redact_urls_in_text(record.exc_text)
+            if record.stack_info:
+                record.stack_info = inj.redact_urls_in_text(record.stack_info)
+        except Exception:
+            _withhold(record)
+            record.exc_info = record.exc_text = record.stack_info = None
+        return True
+
+
+class _RedactRequestTargets(logging.Filter):
+    """On the uvicorn loggers themselves, so it covers whatever handlers
+    uvicorn was given. uvicorn passes the request target, query string
+    included and its path percent-quoted, as an argument: the access line
+    ``'%s - "%s %s HTTP/%s" %d'``; on ``uvicorn.error`` the WebSocket
+    handshake lines ``'%s - "WebSocket %s" ...'``; and at TRACE, on
+    ``uvicorn.asgi``, the whole ASGI scope (path, query string, headers).
+    Here the target carries the page URL (``/md?url=<page URL>``,
+    ``/<page URL>?<query>``)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            _redact_target_args(record)
+        except Exception:
+            _withhold(record)
+        return True
+
+
+def _withhold(record: logging.LogRecord) -> None:
+    """Replace a record that could not be redacted. uvicorn's AccessFormatter
+    unpacks five arguments, so an access record keeps that shape."""
+    if record.name == "uvicorn.access":
+        record.msg = '%s - "%s %s HTTP/%s" %d'
+        record.args = ("-", "-", "[withheld: URL redaction failed]", "-", 0)
+    else:
+        record.msg, record.args = "log record withheld: URL redaction failed", None
+    record.exc_info = record.exc_text = record.stack_info = None
+
+
+# Set on a record once its targets are redacted: the logger filter and the
+# handler filter both see uvicorn's records, and a second pass would decode
+# the already-redacted target again.
+_TARGETS_DONE = "_mfa_targets_redacted"
+
+
+def _redact_target_args(record: logging.LogRecord) -> None:
+    """The access line's target (by position, whatever its form: origin-form
+    "/..." or absolute-form "http://..."), the WebSocket lines' target, any
+    other argument shaped like an origin-form target ("/..."), and an ASGI
+    scope (TRACE), which is replaced by its type, method and redacted path."""
+    args = record.args
+    if getattr(record, _TARGETS_DONE, False) or not isinstance(args, tuple):
+        return
+    out = list(args)
+    access = record.name == "uvicorn.access" and len(out) == 5
+    websocket = isinstance(record.msg, str) and '"WebSocket %s"' in record.msg
+    for i, arg in enumerate(out):
+        if isinstance(arg, dict) and "path" in arg and "type" in arg:
+            out[i] = "{type: %s, method: %s, path: %s}" % (
+                arg.get("type"), arg.get("method", "-"),
+                _redact_request_target(str(arg.get("path", ""))
+                                       + ("?x" if arg.get("query_string") else "")))
+        elif isinstance(arg, str) and (
+                arg.startswith("/") or (access and i == 2) or (websocket and i == 1)):
+            out[i] = _redact_request_target(arg)
+    record.args = tuple(out)
+    setattr(record, _TARGETS_DONE, True)
+
+
+_EMBEDDED_URL = re.compile(r"https?://", re.IGNORECASE)
+
+
+def _redact_request_target(target: str) -> str:
+    """A request target as logged: decoded once (uvicorn percent-quotes the
+    path, and a decoded "?" is where the fetched URL's query starts in path,
+    forwarded and sidecar modes), the first page URL in it cut to the
+    ``inj.redact_url`` form (found anywhere, so a root_path prefix or an
+    absolute-form target does not hide it), nothing of a target holding an
+    "@", and any query, encoded or not, as ``?[redacted]``."""
+    path, _, query = target.partition("?")
+    full = unquote(path)
+    # The first "?", encoded or not, ends what is logged: everything after it
+    # is the fetched URL's query, URL-shaped or not.
+    decoded, _, decoded_query = full.partition("?")
+    head = decoded.partition("#")[0]
+    if "@" in full or "%40" in full.lower():
+        # An "@" (or a still-encoded one) anywhere in the decoded target:
+        # path, query or fragment. uvicorn has already decoded any %2F, %3F
+        # or %23, so a password holding one ("user:ab%2Fcd@host") cannot be
+        # told from an "@" in the path, and nothing before the "@" can be
+        # trusted to be free of it: the access line shows no part of the
+        # target. The app's own lines name the host ("Fetching host=").
+        return "/[redacted]" + (inj.REDACTED_QUERY if query or decoded_query else "")
+    found = _EMBEDDED_URL.search(head)
+    start = found.start() if found else 0
+    prefix, page = head[:start], head[start:]
+    logged = (inj.redact_url(prefix) if prefix else "") + inj.redact_url(page)
+    return logged + (inj.REDACTED_QUERY if query or decoded_query else "")
+
+
 def _split_streams(logger: logging.Logger, formatter: logging.Formatter) -> None:
     """Route a logger's records by level: ERROR and above to stderr, the rest
     to stdout. The journald log driver maps stderr to PRIORITY 3 (err) and
@@ -147,9 +269,11 @@ def _split_streams(logger: logging.Logger, formatter: logging.Formatter) -> None
     must not land on stderr or every fetch would log at err (OD-16)."""
     out = logging.StreamHandler(sys.stdout)
     out.addFilter(lambda record: record.levelno < logging.ERROR)
+    out.addFilter(_RedactUrlsInRecord())
     out.setFormatter(formatter)
     err = logging.StreamHandler(sys.stderr)
     err.setLevel(logging.ERROR)
+    err.addFilter(_RedactUrlsInRecord())
     err.setFormatter(formatter)
     for handler in list(logger.handlers):
         if isinstance(handler, logging.StreamHandler) and handler.stream in (
@@ -172,7 +296,40 @@ for _name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
     _fmt = next((h.formatter for h in _lg.handlers if h.formatter), None)
     if _lg.handlers:
         _split_streams(_lg, _fmt or logging.Formatter("%(levelname)s: %(message)s"))
+# Replaced rather than added, because the module is reloaded under test.
+for _name in ("uvicorn.access", "uvicorn.error", "uvicorn.asgi"):
+    _lg = logging.getLogger(_name)
+    for _old in [f for f in _lg.filters if type(f).__name__ == "_RedactRequestTargets"]:
+        _lg.removeFilter(_old)
+    _lg.addFilter(_RedactRequestTargets())
 log = logging.getLogger("mfa")
+
+
+def _log_exc(exc: BaseException, limit: int = 512, url: str | None = None) -> str:
+    """An exception's text for a log line. With the URL being fetched, its
+    query, fragment and userinfo are first cut out wherever they appear
+    verbatim, so a library that quotes the URL as it was given (quotes,
+    spaces and all) cannot carry them; then any URL is cut to its
+    ``inj.redact_url`` form, and the result percent-encoded and truncated
+    (CISO condition 13). The text is cut to 4096 characters first, which
+    bounds the scan; the fetched URL's parts are cut out before that, so the
+    cut cannot split one."""
+    text = str(exc)[:65536]
+    if url:
+        for secret in _url_secrets(url):
+            text = text.replace(secret, "[redacted]")
+    return inj.sanitize_log_value(inj.redact_urls_in_text(text[:4096]), limit)
+
+
+def _url_secrets(url: str) -> list[str]:
+    """The parts of ``url`` that are never logged, longest first."""
+    head, _, fragment = url.partition("#")
+    _, qsep, query = head.partition("?")
+    rest = head.split("//", 1)[1] if "//" in head else ""
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    userinfo = authority.rpartition("@")[0]
+    parts = [p for p in (query, fragment, userinfo) if p]
+    return sorted(parts, key=len, reverse=True)
 
 # --- mfa-injection logger (spec §3.5, CISO condition 13) -----------------
 # Emits to stdout with the `mfa-injection[pid]:` prefix. The container uses
@@ -188,9 +345,11 @@ injection_log.propagate = False
 _inj_format = logging.Formatter("mfa-injection[%(process)d]: %(message)s")
 _inj_handler = logging.StreamHandler(sys.stdout)
 _inj_handler.addFilter(lambda record: record.levelno < logging.ERROR)
+_inj_handler.addFilter(_RedactUrlsInRecord())
 _inj_handler.setFormatter(_inj_format)
 _inj_err_handler = logging.StreamHandler(sys.stderr)
 _inj_err_handler.setLevel(logging.ERROR)
+_inj_err_handler.addFilter(_RedactUrlsInRecord())
 _inj_err_handler.setFormatter(_inj_format)
 injection_log.addHandler(_inj_handler)
 injection_log.addHandler(_inj_err_handler)
@@ -372,11 +531,22 @@ def _validated_hostname(url: str) -> str:
     # but makes httpx raise InvalidURL later; refuse it here instead.
     if _CONTROL_CHARS.search(url):
         raise ValueError("Control character in URL")
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        # Constant message: urlparse's quotes the netloc (e.g. a fullwidth
+        # "@" that NFKC-normalises to "@"), userinfo included.
+        raise ValueError("Malformed URL") from None
     if parsed.scheme not in ("http", "https"):
-        raise ValueError(f"Blocked scheme: {parsed.scheme}")
+        raise ValueError(f"Blocked scheme: {_scheme_name(parsed.scheme)}")
     if not parsed.hostname:
         raise ValueError("No hostname in URL")
+    try:
+        parsed.port
+    except ValueError:
+        # Constant message: Python's names the port text, and in
+        # "https://user:secret/p" (no "@") that text is the password.
+        raise ValueError("Malformed port in URL") from None
     return parsed.hostname
 
 
@@ -1306,11 +1476,11 @@ async def _block_internal_requests(route):
         return
     try:
         if scheme not in ("http", "https"):
-            raise ValueError(f"Blocked scheme: {scheme}")
+            raise ValueError(f"Blocked scheme: {_scheme_name(scheme)}")
         status, headers, body = await _fetch_subresource(route.request)
     except Exception as exc:
         log.warning("Playwright SSRF blocked sub-resource: %s (%s)",
-                    inj.sanitize_log_value(url), inj.sanitize_log_value(str(exc), 200))
+                    inj.redact_url(url), _log_exc(exc, 200, url))
         await route.abort("blockedbyclient")
         return
     await route.fulfill(status=status, headers=headers, body=body)
@@ -1318,7 +1488,7 @@ async def _block_internal_requests(route):
 
 async def _refuse_web_socket(ws):
     """B-4: page.route never sees WebSockets. Never connect_to_server()."""
-    log.warning("Playwright WebSocket blocked: %s", inj.sanitize_log_value(ws.url))
+    log.warning("Playwright WebSocket blocked: %s", inj.redact_url(ws.url))
     await ws.close()
 
 
@@ -1327,10 +1497,10 @@ async def _close_extra_page(page):
     page being rendered may exist in the context; close anything else."""
     try:
         log.warning("Playwright popup blocked: %s",
-                    inj.sanitize_log_value(getattr(page, "url", "") or ""))
+                    inj.redact_url(getattr(page, "url", "") or ""))
         await page.close()
     except Exception as exc:
-        log.debug("Closing Playwright popup failed: %s", exc)
+        log.debug("Closing Playwright popup failed: %s", _log_exc(exc))
 
 
 # --- G5 FIX: Limit concurrent Playwright renders to prevent OOM ---
@@ -1374,11 +1544,11 @@ async def _render_with_playwright_inner(browser, url: str) -> tuple[str, str] | 
         await page.wait_for_timeout(1000)
         html = await page.content()
         final_url = page.url or ""
-        log.info("Playwright rendered %s (%d bytes)", inj.sanitize_log_value(url), len(html))
+        log.info("Playwright rendered %s (%d bytes)", inj.redact_url(url), len(html))
         return html, final_url
     except Exception as exc:
-        log.warning("Playwright render failed for %s: %s", inj.sanitize_log_value(url),
-                    inj.sanitize_log_value(str(exc)))
+        log.warning("Playwright render failed for %s: %s", inj.redact_url(url),
+                    _log_exc(exc, url=url))
         return None
     finally:
         if context:
@@ -1397,6 +1567,45 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 class HeaderControlCharError(ValueError):
     """A target-building header contained an ASCII control character."""
+
+
+class UrlCredentialsError(ValueError):
+    """The URL to fetch carries userinfo (``user:password@host``)."""
+
+
+_NAMED_SCHEMES = frozenset({"file", "ftp", "gopher", "data", "javascript", "blob",
+                            "ws", "wss", "mailto", "chrome", "about", "dict", "ldap"})
+
+
+def _scheme_name(scheme: str) -> str:
+    """A blocked scheme as logged: a well-known name, or "[other]" (a "scheme"
+    parsed from "token:secret@host" is the caller's token)."""
+    return scheme if scheme.lower() in _NAMED_SCHEMES else "[other]"
+
+
+def _refuse_userinfo(url: str) -> None:
+    """A caller-supplied URL with credentials is refused before it is fetched
+    or logged: a password in the URL would otherwise go to the origin as
+    Basic auth and into every log line that names the URL. The test is the
+    a2a-gateway's: any "@" in the authority (the text between "//" and the
+    first "/", "?" or "#", which is what urlsplit calls the netloc)."""
+    rest = url.split("//", 1)[1] if "//" in url else ""
+    if "@" in re.split(r"[/?#]", rest, maxsplit=1)[0]:
+        raise UrlCredentialsError("URL carries credentials (userinfo)")
+
+
+def _refuse_ambiguous_userinfo(raw_path: bytes) -> None:
+    """Path mode receives the page URL percent-decoded by the server, so a
+    password holding an encoded "/", "?" or "#" ("user:ab%2Fcd@host") ends
+    the authority early and the rest reads as path, query or fragment: the
+    credentials would reach the fetch and the logs as a host, port and path.
+    Such a target (any %2F, %3F or %23 before an "@" or %40 in the raw path)
+    is refused as carrying credentials. A URL that needs both can be sent
+    as /md?url=, whose parameter is decoded exactly once."""
+    text = raw_path.decode("latin-1").lower()
+    cuts = [i for i in (text.find("%2f"), text.find("%3f"), text.find("%23")) if i >= 0]
+    if cuts and ("@" in text[min(cuts):] or "%40" in text[min(cuts):]):
+        raise UrlCredentialsError("URL carries credentials (userinfo)")
 
 
 def _reject_control_chars(name: str, value: str) -> None:
@@ -1420,6 +1629,9 @@ async def build_origin_url(request: Request, path: str) -> tuple[str | None, boo
         # url= parameter itself, not part of the target (cv-api-001).
         if request.url.query and not getattr(request.state, "md_query", False):
             url += f"?{request.url.query}"
+        _refuse_userinfo(url)
+        if not getattr(request.state, "md_query", False):
+            _refuse_ambiguous_userinfo(request.scope.get("raw_path") or b"")
         await validate_url_async(url)
         return url, True, "path"
 
@@ -1427,6 +1639,7 @@ async def build_origin_url(request: Request, path: str) -> tuple[str | None, boo
     explicit = request.headers.get("x-original-url")
     if explicit:
         _reject_control_chars("X-Original-URL", explicit)
+        _refuse_userinfo(explicit)
         await validate_url_async(explicit)
         return explicit, False, "header"
 
@@ -1441,14 +1654,19 @@ async def build_origin_url(request: Request, path: str) -> tuple[str | None, boo
     # Reconstruct from forwarded headers — validate scheme
     scheme = request.headers.get("x-forwarded-proto", "https")
     if scheme not in ("http", "https"):
-        raise ValueError(f"Blocked X-Forwarded-Proto scheme: {scheme}")
+        raise ValueError(f"Blocked X-Forwarded-Proto scheme: {_scheme_name(scheme)}")
     host = request.headers.get("x-forwarded-host")
     if not host:
         return None, False, "none"
     _reject_control_chars("X-Forwarded-Host", host)
+    if re.search(r"[/?#\\\s]", host):
+        # A host and optional port only: "example.org?item=" would make the
+        # request path part of a query that no log line shows as one.
+        raise ValueError("Malformed X-Forwarded-Host")
     url = f"{scheme}://{host}/{path}"
     if request.url.query:
         url += f"?{request.url.query}"
+    _refuse_userinfo(url)
     await validate_url_async(url)
     return url, False, "forwarded"
 
@@ -1684,8 +1902,8 @@ async def _finalise(*, markdown: str, html: str | None, source: str,
         # this file (render_with_playwright's `except: return None`) degrades
         # PERMISSIVELY; pattern-matching it here would serve unscanned content
         # on a malformed-HTML IndexError. This feature inverts the precedent.
-        log.error("Detector raised on %s: %s", inj.sanitize_log_value(origin_url),
-                  inj.sanitize_log_value(str(exc), 200))
+        log.error("Detector raised on %s: %s", inj.redact_url(origin_url),
+                  _log_exc(exc, 200, origin_url))
         verdict = inj.Verdict.error(mode, trusted, html is not None)
         _record_injection(verdict)
         injection_log.error(inj.format_log_line(url=origin_url, verdict=verdict, source=source))
@@ -1799,7 +2017,7 @@ async def _maybe_classify(markdown: str, verdict):
         )
     except Exception as exc:  # pragma: no cover - clf.classify never raises
         log.warning("Classifier raised (contract violation): %s",
-                    inj.sanitize_log_value(str(exc), 200))
+                    _log_exc(exc, 200))
         hit, status = False, "unavailable"
     _classifier_state = "ok" if status == "ok" else "degraded"
     return verdict.with_classifier(
@@ -2089,11 +2307,20 @@ async def convert(request: Request, path: str):
         log.warning("Header rejected: %s", exc)
         _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
         return PlainTextResponse("Bad Request: control character in header", status_code=400)
+    except UrlCredentialsError as exc:
+        # Before any fetch, and the log line names neither the URL nor the
+        # credentials (constant message).
+        log.warning("URL validation rejected request: %s", exc)
+        _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
+        return PlainTextResponse(
+            "Bad Request: URLs with credentials (user:password@) are refused",
+            status_code=400,
+        )
     except ValueError as exc:
         # CISO condition 9: static body, detail to logs only. The previous
         # code echoed the exception text, which embeds attacker-supplied URL
         # content, and agent chat bridges consume response bodies directly.
-        log.warning("URL validation rejected request: %s", inj.sanitize_log_value(str(exc)))
+        log.warning("URL validation rejected request: %s", _log_exc(exc))
         _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
         return PlainTextResponse("Forbidden: URL failed validation", status_code=403)
 
@@ -2194,7 +2421,7 @@ async def _fetch_and_convert(*, request: Request, client: httpx.AsyncClient,
                 if _utf8_len_exceeds(markdown, MAX_HTML_BYTES):
                     _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
                     return PlainTextResponse("Page too large for conversion", status_code=413)
-                log.info("Native markdown from %s (%d bytes)", inj.sanitize_log_value(origin_url),
+                log.info("Native markdown from %s (%d bytes)", inj.redact_url(origin_url),
                          len(markdown))
                 # C3: no HTML exists on this path, so the pre-conversion
                 # detectors structurally cannot run. html=None says so honestly.
@@ -2237,14 +2464,14 @@ async def _fetch_and_convert(*, request: Request, client: httpx.AsyncClient,
         return PlainTextResponse("Page too large for conversion", status_code=413)
     except httpx.InvalidURL as exc:
         # W4: InvalidURL is not a RequestError; uncaught it was a 500.
-        log.warning("Invalid fetch URL rejected: %s", inj.sanitize_log_value(str(exc)))
+        log.warning("Invalid fetch URL rejected: %s", _log_exc(exc, url=origin_url))
         _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
         return PlainTextResponse("Bad Request: invalid URL", status_code=400)
     except httpx.TimeoutException:
         _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
         return PlainTextResponse("Origin timeout", status_code=504)
     except httpx.RequestError as exc:
-        log.error("Origin request failed: %s", inj.sanitize_log_value(str(exc)))
+        log.error("Origin request failed: %s", _log_exc(exc, url=origin_url))
         _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
         return PlainTextResponse("Origin unreachable", status_code=502)
 
@@ -2280,8 +2507,9 @@ async def _fetch_and_convert(*, request: Request, client: httpx.AsyncClient,
         # Verified live: agent chat bridges consume response bodies directly, so an
         # attacker-chosen Content-Type was a real injection channel. The body
         # is now a static string; the value goes to the log instead.
-        log.info("Rejected non-HTML content-type: %s",
-                 inj.sanitize_log_value(content_type, 200))
+        # Constant: the origin chooses the value, and it could echo the page's
+        # query (as a parameter, or as the media type itself).
+        log.info("Rejected non-HTML content-type")
         _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
         return PlainTextResponse("Unsupported content type", status_code=415)
 
@@ -2300,7 +2528,7 @@ async def _fetch_and_convert(*, request: Request, client: httpx.AsyncClient,
         log.info(
             "trafilatura returned %s for %s — trying Playwright render",
             "empty" if not markdown else f"minimal ({estimate_tokens(markdown)} tokens)",
-            inj.sanitize_log_value(origin_url),
+            inj.redact_url(origin_url),
         )
         rendered = await render_with_playwright(origin_url)
         # B-6: the rendered DOM gets the same MAX_HTML_BYTES cap as fetched
@@ -2308,7 +2536,7 @@ async def _fetch_and_convert(*, request: Request, client: httpx.AsyncClient,
         # there is one, else fail exactly as the static over-size path does.
         if rendered and _utf8_len_exceeds(rendered[0], MAX_HTML_BYTES):
             log.warning("Playwright HTML over MAX_HTML_BYTES for %s — not converted",
-                        inj.sanitize_log_value(origin_url))
+                        inj.redact_url(origin_url))
             if not markdown:
                 return PlainTextResponse("Page too large for conversion", status_code=413)
             rendered = None
@@ -2330,11 +2558,11 @@ async def _fetch_and_convert(*, request: Request, client: httpx.AsyncClient,
                 html = rendered_html  # use rendered HTML for frontmatter extraction
                 source = "rendered"
                 log.info("Playwright fallback produced %d tokens for %s", estimate_tokens(markdown),
-                         inj.sanitize_log_value(origin_url))
+                         inj.redact_url(origin_url))
 
     if not markdown:
         log.warning("All conversion methods produced no output for %s",
-                    inj.sanitize_log_value(origin_url))
+                    inj.redact_url(origin_url))
         _record_request((time.time() - req_start) * 1000, cache_hit=False, error=True)
         return PlainTextResponse(
             "Conversion produced no output",

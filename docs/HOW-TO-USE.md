@@ -32,6 +32,10 @@ curl "http://localhost:8090/md?url=https://example.com/some/article"
 
 `?url=` must be an absolute `http(s)` URL, otherwise the service returns **400**.
 
+In every mode a target URL with credentials (`https://user:password@host/...`) is
+refused with **400** before anything is fetched. The query string is sent to the origin
+but never logged: logs show it as `?[redacted]`.
+
 ## Mode 2 — Header proxy
 
 Send any path and supply the real URL in `X-Original-URL`. This mode always fetches
@@ -143,7 +147,7 @@ bodies through on error.
 
 | Status | When |
 |--------|------|
-| `400` | `/md` called without a valid absolute `?url=`; an invalid target URL; a control character in a request header |
+| `400` | `/md` called without a valid absolute `?url=`; an invalid target URL; a target URL with credentials (`user:password@`); a control character in a request header |
 | `403` | URL blocked by SSRF/scheme validation (private IP, non-http(s) scheme): text body. Or an injection block: empty body plus `X-Injection-Blocked` (`policy`, `truncated`, `scan_timeout` or `detector_error`) |
 | `413` | Upstream page larger than `MAX_HTML_BYTES`, or a document over the document limits |
 | `415` | Upstream returned a content type that is neither HTML nor an allowed PDF/DOCX/PPTX/XLSX document (documents are converted in URL-path mode only) |

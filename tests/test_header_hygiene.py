@@ -2,7 +2,8 @@
 
 A CR/LF in X-Original-URL is never legitimate and is refused with 400 before
 any fetch. Every log line that prints a client- or page-controlled URL goes
-through inj.sanitize_log_value, so a decoded newline cannot forge log records.
+through inj.redact_url or inj.sanitize_log_value, so a decoded newline cannot
+forge log records.
 """
 
 import logging

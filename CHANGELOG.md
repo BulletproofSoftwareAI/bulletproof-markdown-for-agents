@@ -5,6 +5,48 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
+## Unreleased
+
+### Security
+- **Page URLs no longer reach the logs with their query string or credentials.** The
+  converter logged the full page URL: in uvicorn's access line (`/md?url=<page URL>`,
+  or `/<page URL>?<query>`), in the `mfa-injection` line's `url=` field, in the
+  native/render/empty-conversion lines and in exception text (Playwright quotes the URL
+  it was navigating to). A token in the query string, or a password in the URL,
+  therefore landed in journald. Every line that names a URL now shows
+  `scheme://host[:port]/path` with the query as `?[redacted]` and no fragment, the form
+  the a2a-gateway (1.4.1) records; the access line shows `/md?[redacted]`. As a last
+  line of defence, the log handlers the app creates cut any URL found in a message or a
+  traceback to that form. The origin still receives the full URL.
+- **A target URL with credentials (`user:password@host`) is refused with `400`**
+  (`Bad Request: URLs with credentials (user:password@) are refused`) before it is
+  fetched or logged, in path, `/md?url=`, `X-Original-URL` and `X-Forwarded-Host`
+  modes. In path mode the server decodes the path first, so a password holding an
+  encoded `/`, `?` or `#` would end the host early: a path with `%2F`, `%3F` or
+  `%23` before an `@` is refused the same way (send such a URL as `/md?url=`). The
+  access line of a request whose target holds an `@` anywhere shows no part of the
+  target (`GET /[redacted]`). 1.2.0 fetched such a URL, sending the credentials to
+  the origin as Basic auth.
+  `ORIGIN_BACKEND` (sidecar mode, operator configuration) is unchanged. A URL whose
+  port is not a number from 0 to 65535 (`https://user:secret/p`, where the password
+  parses as the port; or `:99999`, a 400 at fetch time before)
+  is refused as invalid (`403`) with a log line that does not quote it.
+
+### Changed
+- `X-Forwarded-Host` must be a host and optional port: a value with `/`, `?`, `#`, `\`
+  or whitespace is refused (`403`), as it would move part of the request path into the
+  fetched URL's query.
+- The `Rejected non-HTML content-type` line no longer carries the origin's value.
+- **`urlhash` is keyed per process.** It was an unkeyed SHA-256 prefix of the full URL,
+  query included, so anyone with the logs could confirm a guessed short token offline.
+  It is now an HMAC-SHA-256 prefix under a key drawn at start-up: lines about one URL
+  still share it until the service restarts, but it can no longer be computed from a
+  URL outside the process.
+- The `mfa-injection` line's `url=` field is the readable form above
+  (`url=https://host/path?[redacted]`) instead of the whole URL percent-encoded.
+  Characters other than RFC 3986 path characters are still percent-encoded, so the
+  field stays one token and cannot break a line.
+
 ## 1.2.0 — 2026-12-19
 
 One runtime dependency changed (a security fix). Minor, because `GET /health` gains the
