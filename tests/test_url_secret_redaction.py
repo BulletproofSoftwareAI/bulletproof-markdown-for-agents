@@ -112,17 +112,20 @@ def test_a_fullwidth_at_sign_is_refused_and_never_logged(
 @pytest.mark.parametrize("raw", [
     f"/https://user:ab%2Fcdef@{HOST}/p",
     f"/https://user:ab%2fcdef%40{HOST}/p",
+    f"/https://user:ab%2Fcd%3Fef@{HOST}/p",
 ])
-def test_a_password_holding_an_encoded_slash_is_refused_in_path_mode(
+def test_a_password_holding_an_encoded_slash_is_not_fetched_or_logged_in_path_mode(
         app_factory, mock_origin, caplog, inj_caplog, raw):
+    """The server decodes the path, so the host ends at the decoded "/": the
+    URL is invalid (or names a host "user"), never fetched with credentials."""
     route = mock_origin.route().mock(return_value=html_response(CLEAN_PAGE))
     _main, client = app_factory()
     with caplog.at_level(logging.DEBUG):
         resp = client.get(raw)
-    assert resp.status_code == 400
+    assert 400 <= resp.status_code < 500
     assert not route.called
     text = _all_log_text(caplog, inj_caplog)
-    assert "cdef" not in text and "user:ab" not in text, text
+    assert "cdef" not in text and "user:ab" not in text and "ef@" not in text, text
 
 
 def test_an_at_sign_in_the_path_or_query_is_not_userinfo(app_factory, mock_origin):
@@ -287,7 +290,10 @@ def test_url_scan_is_linear_on_a_long_run_of_letters():
     ("/https:/user:secret@h.example/p", b"", "/https:/h.example/p"),
     ("/https%3A//user:secret@h.example/p", b"", "/https%3A//h.example/p"),
     # A %2F in the password, already decoded by uvicorn: "@" in the path.
-    ("/https://user:ab/cdef@h.example/p", b"t=SECRET123", "/https://h.example/p?[redacted]"),
+    ("/https://user:ab/cdef@h.example/p", b"t=SECRET123", "/https://[redacted]?[redacted]"),
+    ("/https://user:ab/cd?ef@h.example/p", b"", "/https://[redacted]?[redacted]"),
+    ("/https://user:ab/cd#ef@h.example/p", b"", "/https://[redacted]"),
+    ("/https://h.example/@team/p", b"", "/https://[redacted]"),
     ("http://c/https://u@x:secret@h.example/p", b"", "http://c/https://h.example/p"),
     ("http://c/https://user:" + "s" * 600 + "secret@h.example/p", b"",
      "http://c/https://h.example/p"),

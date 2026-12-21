@@ -248,21 +248,24 @@ def _redact_request_target(target: str) -> str:
     absolute-form target does not hide it), never a "scheme://userinfo@",
     and any query, encoded or not, as ``?[redacted]``."""
     path, _, query = target.partition("?")
+    full = unquote(path)
     # The first "?", encoded or not, ends what is logged: everything after it
     # is the fetched URL's query, URL-shaped or not.
-    decoded, _, decoded_query = unquote(path).partition("?")
+    decoded, _, decoded_query = full.partition("?")
     # Userinfo goes before anything is cut to length, so a cut cannot split it.
     decoded = _USERINFO_AFTER_SCHEME.sub(r"\1", decoded.partition("#")[0])
     found = _EMBEDDED_URL.search(decoded)
     start = found.start() if found else 0
     prefix, page = decoded[:start], decoded[start:]
-    if found and "@" in page:
-        # uvicorn has already decoded any %2F, so userinfo whose password
-        # held one ("user:ab%2Fcd@host") reads as an "@" in the path. Drop
-        # everything through the last "@" (log only; path mode refuses the
-        # request itself, from the raw path).
-        scheme = page[:page.index("://")].lower()
-        logged_page = f"{scheme}://" + inj.redact_url("//" + page.rpartition("@")[2])[2:]
+    whole = _USERINFO_AFTER_SCHEME.sub(r"\1", full)  # decoded ?, # kept
+    in_whole = _EMBEDDED_URL.search(whole)
+    if found and in_whole and "@" in whole[in_whole.start():]:
+        # An "@" anywhere in the page URL's decoded path. uvicorn has already
+        # decoded any %2F, %3F or %23, so a password holding one
+        # ("user:ab%2Fcd@host") cannot be told from an "@" in the path:
+        # the access line keeps the scheme only. The app's own lines name
+        # the host ("Fetching host=").
+        logged_page = page[:page.index("://")].lower() + "://[redacted]"
     else:
         logged_page = inj.redact_url(page)
     logged = (inj.redact_url(prefix) if prefix else "") + logged_page
@@ -1577,16 +1580,6 @@ class HeaderControlCharError(ValueError):
     """A target-building header contained an ASCII control character."""
 
 
-def _raw_target(request: Request) -> str:
-    """The URL in a path-mode request's raw path (before percent-decoding),
-    with each percent-escape other than %2F decoded, so "@" written as %40
-    still counts and an encoded "/" still does not end the authority."""
-    raw = request.scope.get("raw_path") or b""
-    text = raw.decode("latin-1").lstrip("/")
-    parts = re.split(r"(%2[Ff])", text)
-    return "".join(p if p.lower() == "%2f" else unquote(p) for p in parts)
-
-
 class UrlCredentialsError(ValueError):
     """The URL to fetch carries userinfo (``user:password@host``)."""
 
@@ -1624,8 +1617,6 @@ async def build_origin_url(request: Request, path: str) -> tuple[str | None, boo
         if request.url.query and not getattr(request.state, "md_query", False):
             url += f"?{request.url.query}"
         _refuse_userinfo(url)
-        if not getattr(request.state, "md_query", False):
-            _refuse_userinfo(_raw_target(request))
         await validate_url_async(url)
         return url, True, "path"
 
