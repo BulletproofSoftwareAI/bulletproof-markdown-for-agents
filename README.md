@@ -7,8 +7,8 @@ Markdown, with prompt-injection detection in front of the agent.**
 
 > 📚 Docs in [`docs/`](docs/) · 🎬 slide deck, video and briefing in [`media/`](media/) · 🔒 security scan in [`docs/scan/scan-report.md`](docs/scan/scan-report.md) · 📝 [CHANGELOG](CHANGELOG.md)
 >
-> The deck, video, infographic and briefing describe 1.1.5 as shipped in Bulletproof suite
-> v1.0.0 (2026-11-28). The scan report describes the 1.0 feature set (HTML only, no
+> The deck, video and briefing describe 1.1.5 as shipped in Bulletproof suite
+> v1.0.0 (2026-11-28); the infographic was regenerated on 2026-12-17. The scan report describes the 1.0 feature set (HTML only, no
 > injection detection).
 
 AI agents work better with Markdown than with raw HTML, and they should never
