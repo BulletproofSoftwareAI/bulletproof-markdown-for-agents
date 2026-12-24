@@ -101,8 +101,7 @@ docker compose up -d
 ## Uninstall
 
 ```bash
-docker compose down
-docker image rm markdown-for-agents:local
+docker compose down --rmi all   # also removes the pulled image
 ```
 
 ## Running without Docker (development only)
