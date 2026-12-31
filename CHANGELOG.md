@@ -5,6 +5,12 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
+## Unreleased
+
+### Changed
+
+- **New briefing and slide deck.** They describe 1.2.1 (before: 1.1.5). The video is still the one for 1.1.5.
+
 ## 1.2.1 — 2026-12-21
 
 ### Security
