@@ -20,7 +20,7 @@ A small service that gives AI agents clean Markdown instead of raw HTML. The age
 - Suspicious: the page is returned and marked `untrusted: true`.
 - Nothing found: the page is returned as Markdown.
 
-Untrusted content is wrapped in an envelope with a new random number in every answer, so a page cannot fake the end of the envelope.
+By default, untrusted content is wrapped in an envelope with a new random number in every answer, so a page cannot fake the end of the envelope.
 
 ## How it protects your network
 
