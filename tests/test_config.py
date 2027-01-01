@@ -7,6 +7,8 @@ feature silently disabled on both hosts while every other test passed.
 
 import hashlib
 import importlib
+import pathlib
+import re
 
 import pytest
 
@@ -296,3 +298,22 @@ def test_startup_logs_document_config(monkeypatch, inj_caplog):
     assert "startup documents=on doc_conversion=on max_doc_bytes=12345" in text
     assert "doc_convert_concurrency=3" in text
     assert "doc_max_output_clamped" not in text
+
+
+def test_compose_passes_the_example_settings_through_with_safe_defaults():
+    """Every setting in .env.example reaches the service, and an unset or empty one
+    (``:-``) keeps the default, so detection cannot be switched off by an empty line."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    passed = dict(re.findall(r'(?m)^      ([A-Z_]+): "\$\{\1:-(.*)\}"$', (root / "docker-compose.yml").read_text()))
+    assert passed == {
+        "INJECTION_DETECTION": "on",
+        "INJECTION_ENVELOPE": "on",
+        "INJECTION_TRUSTED_HOSTS": "",
+        "INJECTION_CLASSIFIER": "off",
+        "OLLAMA_BASE_URL": "http://172.19.0.1:11434",
+        "DOC_CONVERSION": "on",
+        "ORIGIN_BACKEND": "",
+        "PLAYWRIGHT_ENABLED": "true",
+    }
+    example = set(re.findall(r"(?m)^(?:# )?([A-Z_]+)=", (root / ".env.example").read_text()))
+    assert example == set(passed)

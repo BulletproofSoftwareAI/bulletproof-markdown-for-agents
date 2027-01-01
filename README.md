@@ -161,9 +161,9 @@ document to 415. Recreate the container after changing it
 Every setting is an environment variable; the full table with defaults is in
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md), and
 [`.env.example`](.env.example) lists the ones you are most likely to change.
-Compose does not read `.env.example` or a `.env` file for this service: copy the
-values you need into the `environment:` block of a `docker-compose.override.yml`.
-The most important:
+Compose passes the settings in `.env.example` through from the shell or from a `.env`
+file next to `docker-compose.yml`; any other setting goes into the `environment:` block
+of a `docker-compose.override.yml`. The most important:
 
 | Var | Default | Purpose |
 |---|---|---|

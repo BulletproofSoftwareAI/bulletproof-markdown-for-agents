@@ -54,7 +54,7 @@ curl http://localhost:8090/https://example.com/
 ## Configuration
 
 All configuration is via environment variables. `docker-compose.yml` sets the defaults;
-put your own values in a `docker-compose.override.yml` (below). Defaults in the
+put your own values in `.env` or a `docker-compose.override.yml` (below). Defaults in the
 compose file:
 
 | Var | Compose default | Purpose |
@@ -81,8 +81,10 @@ Additional variables the application reads (not set in the compose file — defa
 > shipped `docker-compose.yml` turns it **on**. If you run the app outside Compose and
 > want the JS-render fallback, set `PLAYWRIGHT_ENABLED=true` explicitly.
 
-To change any value, set it in the `environment:` block of a `docker-compose.override.yml`
-(not in `docker-compose.yml` itself) and re-run `docker compose up -d`.
+To change a setting that is in `.env.example`, set it in a `.env` file next to
+`docker-compose.yml`. To change any other, set it in the `environment:` block of a
+`docker-compose.override.yml` (not in `docker-compose.yml` itself). Then re-run
+`docker compose up -d`.
 
 ## Exposing the service
 

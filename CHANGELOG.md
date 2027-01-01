@@ -9,6 +9,10 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
 
 ### Changed
 
+- **Compose takes the common settings from the shell or a `.env` file.** These are the ones in `.env.example`: `INJECTION_DETECTION`,
+  `INJECTION_ENVELOPE`, `INJECTION_TRUSTED_HOSTS`, `INJECTION_CLASSIFIER`, `OLLAMA_BASE_URL`, `DOC_CONVERSION`, `ORIGIN_BACKEND` and
+  `PLAYWRIGHT_ENABLED`. Unset or empty keeps the earlier value, and a compose override file still wins. **When upgrading:** if your shell or
+  `.env` file already sets one of these names, it was ignored until now and takes effect with the next `docker compose up -d`.
 - **New briefing and slide deck.** They describe 1.2.1 (before: 1.1.5). The video is still the one for 1.1.5.
 
 ## 1.2.1 — 2026-12-21

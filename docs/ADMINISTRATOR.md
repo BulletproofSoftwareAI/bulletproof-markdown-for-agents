@@ -16,8 +16,8 @@ reverse-proxy integration, security posture, tuning, and troubleshooting.
 
 ## Configuration reference
 
-Set via environment; put per-host values in a `docker-compose.override.yml` rather than
-editing `docker-compose.yml`. Values marked "code default" are read by the app but not set in
+Set via environment; put per-host values in `.env` (the settings in `.env.example`) or a
+`docker-compose.override.yml` rather than editing `docker-compose.yml`. Values marked "code default" are read by the app but not set in
 the shipped compose file. The full list is in [CONFIGURATION.md](CONFIGURATION.md).
 
 | Var | Default | Notes |
