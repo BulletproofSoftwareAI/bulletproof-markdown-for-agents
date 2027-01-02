@@ -57,7 +57,10 @@ build, `docker build -t markdown-for-agents:local .` and put that tag in `image:
   previous release's `image:` line back (for example
   `git checkout <previous tag> -- docker-compose.yml`) and
   `docker compose up -d --force-recreate`. Never roll back by
-  setting `INJECTION_DETECTION=off`.
+  setting `INJECTION_DETECTION=off`. The compose files of 1.3.0 and older
+  start images where a misspelled `INJECTION_DETECTION` or
+  `INJECTION_ENVELOPE` switches the protection off without a warning: after
+  going back to one of them, check both spellings.
 
 ## Document conversion (markitdown, docs/markitdown-spec.md)
 

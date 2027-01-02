@@ -5,6 +5,17 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
+## 1.3.1 — 2027-01-01
+
+No program code and no dependency changed.
+
+### Fixed
+
+- **`docker compose` now starts the 1.3.0 image.** The compose file of 1.3.0 still started the 1.2.1 image, where a misspelled
+  `INJECTION_DETECTION` or `INJECTION_ENVELOPE` from the shell or a `.env` file switches the protection off without a warning. With this
+  version such a value keeps the protection on and logs a warning. **If you run the compose file of 1.3.0**, take this one and run
+  `docker compose up -d`. `GET /health` then answers 1.3.0: the 1.3.1 image has the same program code and is published for direct use.
+
 ## 1.3.0 — 2027-01-01
 
 No dependency changed. Minor, because a misspelled or blank injection setting now keeps the protection on, and compose
