@@ -43,10 +43,33 @@ def test_truthy_values(monkeypatch, value):
     assert main.INJECTION_DETECTION is True, value
 
 
-@pytest.mark.parametrize("value", ["off", "OFF", "false", "0", "no", "disabled", "", "banana"])
+@pytest.mark.parametrize("value", ["off", "OFF", "false", "0", "no", "disabled", " off "])
 def test_falsy_values(monkeypatch, value):
     main = _reload_main(monkeypatch, INJECTION_DETECTION=value)
     assert main.INJECTION_DETECTION is False, value
+
+
+@pytest.mark.parametrize("name", ["INJECTION_DETECTION", "INJECTION_ENVELOPE"])
+@pytest.mark.parametrize("value", ["onn", "ture", " ", "", "banana"])
+def test_an_unknown_value_keeps_the_protection_on_and_warns(monkeypatch, inj_caplog, name, value):
+    main = _reload_main(monkeypatch, **{name: value})
+    assert getattr(main, name) is True
+    line = f"warning=unknown_flag_value setting={name} using=on accepted=true|1|yes|on|enabled|false|0|no|off|disabled"
+    assert line in inj_caplog.text
+    assert "banana" not in inj_caplog.text
+
+
+@pytest.mark.parametrize("name", ["INJECTION_CLASSIFIER", "PLAYWRIGHT_ENABLED", "DOC_CONVERSION"])
+def test_an_unknown_value_of_another_flag_is_off_and_warns(monkeypatch, inj_caplog, name):
+    main = _reload_main(monkeypatch, **{name: "onn"})
+    assert getattr(main, name) is False
+    assert f"warning=unknown_flag_value setting={name} using=off" in inj_caplog.text
+
+
+@pytest.mark.parametrize("value", ["on", "off", None])
+def test_a_known_value_does_not_warn(monkeypatch, inj_caplog, value):
+    _reload_main(monkeypatch, INJECTION_DETECTION=value, INJECTION_ENVELOPE=value)
+    assert "unknown_flag_value" not in inj_caplog.text
 
 
 def test_injection_detection_defaults_on(monkeypatch):

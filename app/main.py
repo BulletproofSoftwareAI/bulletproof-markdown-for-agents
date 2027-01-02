@@ -363,11 +363,23 @@ injection_log.setLevel(logging.INFO)
 #
 # Truthiness is defined once, here, and used for every boolean env var.
 _TRUTHY = ("true", "1", "yes", "on", "enabled")
+_FALSY = ("false", "0", "no", "off", "disabled")
 
 
-def env_flag(name: str, default: str) -> bool:
-    """Parse a boolean env var. The truthy set deliberately includes "on"."""
-    return os.environ.get(name, default).strip().lower() in _TRUTHY
+def env_flag(name: str, default: str, unknown: bool = False) -> bool:
+    """Parse a boolean env var. The truthy set deliberately includes "on".
+
+    A value in neither set (a typo, a blank) gives ``unknown`` and a warning.
+    Protections pass ``unknown=True``, so a typo cannot switch them off."""
+    value = os.environ.get(name, default).strip().lower()
+    if value in _TRUTHY or value in _FALSY:
+        return value in _TRUTHY
+    # The value itself is not logged: it could be anything, pasted by mistake.
+    injection_log.warning(
+        "startup warning=unknown_flag_value setting=%s using=%s accepted=%s",
+        name, "on" if unknown else "off", "|".join(_TRUTHY + _FALSY),
+    )
+    return unknown
 
 
 def _positive_float(name: str, default: float) -> float:
@@ -413,8 +425,8 @@ DNS_RESOLVE_TIMEOUT = _positive_float("DNS_RESOLVE_TIMEOUT", 5.0)
 MIN_CONTENT_TOKENS = int(os.environ.get("MIN_CONTENT_TOKENS", 30))
 
 # --- Injection detection configuration (architecture §2.1) ---------------
-INJECTION_DETECTION = env_flag("INJECTION_DETECTION", "on")
-INJECTION_ENVELOPE = env_flag("INJECTION_ENVELOPE", "on")
+INJECTION_DETECTION = env_flag("INJECTION_DETECTION", "on", unknown=True)
+INJECTION_ENVELOPE = env_flag("INJECTION_ENVELOPE", "on", unknown=True)
 INJECTION_TRUSTED_HOSTS = frozenset(
     h.strip().lower()
     for h in os.environ.get("INJECTION_TRUSTED_HOSTS", "").split(",")
@@ -454,6 +466,7 @@ CONVERT_WORKERS = max(1, int(os.environ.get("CONVERT_WORKERS", 4)))
 # --- Document conversion (docs/markitdown-spec.md §4.1) -------------------
 # Operator kill switch. Switching it OFF is fail-closed (documents get the
 # existing 415) and needs no authorisation, unlike INJECTION_DETECTION=off.
+# A kill switch: an unknown value stops document conversion, the safe side.
 DOC_CONVERSION = env_flag("DOC_CONVERSION", "on")
 # HL-2: a document is never converted unless it will be scanned.
 DOCUMENTS_ENABLED = DOC_CONVERSION and INJECTION_DETECTION

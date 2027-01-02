@@ -13,8 +13,10 @@ container name `MFA_CONTAINER_NAME` (default `markdown-for-agents`). Every other
 goes into the `environment:` block of a compose override file
 (`docker-compose.override.yml`), which also wins over `.env`.
 
-Boolean flags accept `true`, `1`, `yes`, `on` or `enabled` (case-insensitive);
-anything else is off. Numeric timeouts must be finite and greater than zero
+Boolean flags accept `true`, `1`, `yes`, `on` or `enabled`, and `false`, `0`, `no`, `off`
+or `disabled` (case-insensitive). Any other value, a blank one included, logs a warning
+at start (`warning=unknown_flag_value`) that names the setting. `INJECTION_DETECTION` and
+`INJECTION_ENVELOPE` then stay **on**; every other flag is off. Numeric timeouts must be finite and greater than zero
 (`inf`/`nan` are refused at start).
 
 ## Fetching and conversion

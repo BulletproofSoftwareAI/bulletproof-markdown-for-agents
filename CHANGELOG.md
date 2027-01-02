@@ -13,6 +13,9 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
   `INJECTION_ENVELOPE`, `INJECTION_TRUSTED_HOSTS`, `INJECTION_CLASSIFIER`, `OLLAMA_BASE_URL`, `DOC_CONVERSION`, `ORIGIN_BACKEND` and
   `PLAYWRIGHT_ENABLED`. Unset or empty keeps the earlier value, and a compose override file still wins. **When upgrading:** if your shell or
   `.env` file already sets one of these names, it was ignored until now and takes effect with the next `docker compose up -d`.
+- **A misspelled or blank `INJECTION_DETECTION` or `INJECTION_ENVELOPE` keeps the protection on.** Up to now any value that was not a known "on"
+  value switched it off without a message. `false`, `0`, `no`, `off` and `disabled` still switch it off; use one of these if you relied on an
+  empty or other value. The other flags stay off for an unknown value. For every flag such a value now logs a warning with the accepted ones.
 - **New briefing and slide deck.** They describe 1.2.1 (before: 1.1.5). The video is still the one for 1.1.5.
 
 ## 1.2.1 — 2026-12-21
