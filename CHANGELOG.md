@@ -5,7 +5,14 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
-## Unreleased
+## 1.3.0 — 2027-01-01
+
+No dependency changed. Minor, because a misspelled or blank injection setting now keeps the protection on, and compose
+reads settings from the shell and `.env`.
+
+**With `docker compose`:** the compose file of this version still starts the 1.2.1 image; its digest follows after the release. Until
+then a misspelled injection setting from the shell or `.env` file still switches the protection off without a message, and `GET /health`
+answers 1.2.1. Check the spelling, or leave the setting out to keep the protection on.
 
 ### Changed
 
