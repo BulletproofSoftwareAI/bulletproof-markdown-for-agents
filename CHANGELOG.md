@@ -5,7 +5,10 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project follows [Semantic Versioning](https://semver.org/). The version lives in
 `app/version.py` and is reported by `GET /health`.
 
-## Unreleased
+## 1.3.0 — 2027-01-01
+
+No dependency changed. Minor, because a misspelled or blank injection setting now keeps the protection on, and compose
+reads settings from the shell and `.env`.
 
 ### Changed
 
