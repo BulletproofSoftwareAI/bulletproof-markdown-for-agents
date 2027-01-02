@@ -40,11 +40,10 @@ build, `docker build -t markdown-for-agents:local .` and put that tag in `image:
   `-f compose.journald.yaml` to your deploy commands before you pull this
   version, or the container starts logging to json-file and the journal (and
   any SIEM rule on `mfa-injection`) goes quiet.
-- **Per-host settings** (`INJECTION_TRUSTED_HOSTS`, `OLLAMA_BASE_URL`, a
-  smaller memory profile) belong in a compose override file next to
-  `docker-compose.yml`, not in the base file. See `.env.example` and `docs/CONFIGURATION.md`.
-  Compose does not read `.env.example` or `.env` for this service; put the
-  values in the override's `environment:` block.
+- **Per-host settings** belong next to `docker-compose.yml`, not in it: the ones in
+  `.env.example` (`INJECTION_TRUSTED_HOSTS`, `OLLAMA_BASE_URL`, ...) in a `.env` file,
+  everything else (a smaller memory profile, other variables) in a compose override
+  file. See `docs/CONFIGURATION.md`.
 - **Container name.** The container is named `markdown-for-agents` unless
   `MFA_CONTAINER_NAME` is set (shell or a `.env` file next to
   `docker-compose.yml`). The `docker exec`/`docker logs`/`docker inspect`

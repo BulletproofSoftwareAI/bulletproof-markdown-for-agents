@@ -2,16 +2,21 @@
 
 Every setting is an environment variable. "Code default" is what the service
 uses when the variable is unset; `docker-compose.yml` sets most of them
-explicitly (the compose value is shown where it differs). Put per-host values
-in a compose override file (`docker-compose.override.yml`) rather than editing
-the base file; `.env.example` lists the ones you are most likely to change.
-Compose does not pass `.env.example` or a `.env` file to this service (the only
-interpolated values in the compose file are the host port, `MFA_PORT`, and the
-container name, `MFA_CONTAINER_NAME`, default `markdown-for-agents`), so copy
-values into the override's `environment:` block.
+explicitly (the compose value is shown where it differs).
 
-Boolean flags accept `true`, `1`, `yes`, `on` or `enabled` (case-insensitive);
-anything else is off. Numeric timeouts must be finite and greater than zero
+Do not edit the base file for per-host values. Compose takes these from the shell or
+from a `.env` file next to `docker-compose.yml` (`.env.example` is a template), and an
+empty value means the default: `INJECTION_DETECTION`, `INJECTION_ENVELOPE`,
+`INJECTION_TRUSTED_HOSTS`, `INJECTION_CLASSIFIER`, `OLLAMA_BASE_URL`, `DOC_CONVERSION`,
+`ORIGIN_BACKEND` and `PLAYWRIGHT_ENABLED`, plus the host port `MFA_PORT` and the
+container name `MFA_CONTAINER_NAME` (default `markdown-for-agents`). Every other setting
+goes into the `environment:` block of a compose override file
+(`docker-compose.override.yml`), which also wins over `.env`.
+
+Boolean flags accept `true`, `1`, `yes`, `on` or `enabled`, and `false`, `0`, `no`, `off`
+or `disabled` (case-insensitive). Any other value, a blank one included, logs a warning
+at start (`warning=unknown_flag_value`) that names the setting. `INJECTION_DETECTION` and
+`INJECTION_ENVELOPE` then stay **on**; every other flag is off. Numeric timeouts must be finite and greater than zero
 (`inf`/`nan` are refused at start).
 
 ## Fetching and conversion

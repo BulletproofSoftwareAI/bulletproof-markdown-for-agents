@@ -16,16 +16,20 @@ services:
       # Move it with MFA_PORT=<port> in the shell or in a .env file next to this file.
       - "127.0.0.1:${MFA_PORT:-8090}:8090"
     environment:
+      # Lines with ${NAME:-default} take NAME from the shell or from a .env file
+      # next to this file; unset or empty means the default shown. Every other
+      # setting is changed in docker-compose.override.yml.
+      #
       # Sidecar mode: point to your origin app. It must have a public address:
       # private, loopback and compose-network backends are refused (403).
-      # ORIGIN_BACKEND: "https://origin.example.com"
-      #
-      # Or leave unset and pass X-Original-URL from nginx
+      # Example: https://origin.example.com
+      # Or leave it empty and pass X-Original-URL from nginx
+      ORIGIN_BACKEND: "${ORIGIN_BACKEND:-}"
       MAX_HTML_BYTES: "5000000"
       CONTENT_SIGNAL: "ai-train=yes, search=yes, ai-input=yes"
       REQUEST_TIMEOUT: "15"
       # Playwright fallback for SPAs and JS-heavy pages
-      PLAYWRIGHT_ENABLED: "true"
+      PLAYWRIGHT_ENABLED: "${PLAYWRIGHT_ENABLED:-true}"
       PLAYWRIGHT_TIMEOUT: "20000"
       # Token threshold below which trafilatura output is considered empty
       MIN_CONTENT_TOKENS: "30"
@@ -34,14 +38,14 @@ services:
       # NOTE: "on" is truthy. The truthy set is (true|1|yes|on|enabled) —
       # see env_flag() in app/main.py. Getting this wrong once shipped the
       # whole feature silently disabled (F-C2).
-      INJECTION_DETECTION: "on"
-      INJECTION_ENVELOPE: "on"
+      INJECTION_DETECTION: "${INJECTION_DETECTION:-on}"
+      INJECTION_ENVELOPE: "${INJECTION_ENVELOPE:-on}"
       # Comma-separated hosts you own whose output must stay unscanned and
       # unwrapped (e.g. "docs.example.com,www.docs.example.com"). Empty here because the
       # committed default must fail CLOSED — an accidental deploy of this file
       # scans everything rather than trusting something it should not.
-      # Set it per host in a compose override, not in this file.
-      INJECTION_TRUSTED_HOSTS: ""
+      # Set it per host in .env or a compose override, not in this file.
+      INJECTION_TRUSTED_HOSTS: "${INJECTION_TRUSTED_HOSTS:-}"
       INJECTION_BLOCK_THRESHOLD: "70"
       INJECTION_ANNOTATE_THRESHOLD: "25"
       INJECTION_MAX_SCAN_BYTES: "1000000"
@@ -51,12 +55,12 @@ services:
       INJECTION_SCAN_TIMEOUT: "5.0"
       # Uncalibrated threshold — do NOT enable without running
       # tools/build_corpus.py and calibrating first (architecture §5).
-      INJECTION_CLASSIFIER: "off"
+      INJECTION_CLASSIFIER: "${INJECTION_CLASSIFIER:-off}"
       INJECTION_CLASSIFIER_TIMEOUT: "3.0"
       INJECTION_CLASSIFIER_THRESHOLD: "0.72"
       # The Ollama endpoint as seen from inside the container (here: a compose
       # network gateway). Only used when INJECTION_CLASSIFIER is on.
-      OLLAMA_BASE_URL: "http://172.19.0.1:11434"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://172.19.0.1:11434}"
       # Byte-bound the cache: 1000 x 5 MB against the 2 G limit below is an
       # OOM, and `restart: unless-stopped` turns that into a flap.
       CACHE_MAX_BYTES: "64000000"
@@ -65,7 +69,7 @@ services:
       # Kill switch. "off" is fail-closed (documents get the old 415) and needs
       # no authorisation. Documents are also off whenever INJECTION_DETECTION
       # is off: a document is never converted unless it is scanned (HL-2).
-      DOC_CONVERSION: "on"
+      DOC_CONVERSION: "${DOC_CONVERSION:-on}"
       # Download cap after Content-Encoding is decoded.
       MAX_DOC_BYTES: "20000000"
       # OOXML zip pre-check: entries, total declared size, compression ratio.

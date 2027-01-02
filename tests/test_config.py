@@ -7,6 +7,8 @@ feature silently disabled on both hosts while every other test passed.
 
 import hashlib
 import importlib
+import pathlib
+import re
 
 import pytest
 
@@ -41,10 +43,33 @@ def test_truthy_values(monkeypatch, value):
     assert main.INJECTION_DETECTION is True, value
 
 
-@pytest.mark.parametrize("value", ["off", "OFF", "false", "0", "no", "disabled", "", "banana"])
+@pytest.mark.parametrize("value", ["off", "OFF", "false", "0", "no", "disabled", " off "])
 def test_falsy_values(monkeypatch, value):
     main = _reload_main(monkeypatch, INJECTION_DETECTION=value)
     assert main.INJECTION_DETECTION is False, value
+
+
+@pytest.mark.parametrize("name", ["INJECTION_DETECTION", "INJECTION_ENVELOPE"])
+@pytest.mark.parametrize("value", ["onn", "ture", " ", "", "banana"])
+def test_an_unknown_value_keeps_the_protection_on_and_warns(monkeypatch, inj_caplog, name, value):
+    main = _reload_main(monkeypatch, **{name: value})
+    assert getattr(main, name) is True
+    line = f"warning=unknown_flag_value setting={name} using=on accepted=true|1|yes|on|enabled|false|0|no|off|disabled"
+    assert line in inj_caplog.text
+    assert "banana" not in inj_caplog.text
+
+
+@pytest.mark.parametrize("name", ["INJECTION_CLASSIFIER", "PLAYWRIGHT_ENABLED", "DOC_CONVERSION"])
+def test_an_unknown_value_of_another_flag_is_off_and_warns(monkeypatch, inj_caplog, name):
+    main = _reload_main(monkeypatch, **{name: "onn"})
+    assert getattr(main, name) is False
+    assert f"warning=unknown_flag_value setting={name} using=off" in inj_caplog.text
+
+
+@pytest.mark.parametrize("value", ["on", "off", None])
+def test_a_known_value_does_not_warn(monkeypatch, inj_caplog, value):
+    _reload_main(monkeypatch, INJECTION_DETECTION=value, INJECTION_ENVELOPE=value)
+    assert "unknown_flag_value" not in inj_caplog.text
 
 
 def test_injection_detection_defaults_on(monkeypatch):
@@ -296,3 +321,22 @@ def test_startup_logs_document_config(monkeypatch, inj_caplog):
     assert "startup documents=on doc_conversion=on max_doc_bytes=12345" in text
     assert "doc_convert_concurrency=3" in text
     assert "doc_max_output_clamped" not in text
+
+
+def test_compose_passes_the_example_settings_through_with_safe_defaults():
+    """Every setting in .env.example reaches the service, and an unset or empty one
+    (``:-``) keeps the default, so detection cannot be switched off by an empty line."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    passed = dict(re.findall(r'(?m)^      ([A-Z_]+): "\$\{\1:-(.*)\}"$', (root / "docker-compose.yml").read_text()))
+    assert passed == {
+        "INJECTION_DETECTION": "on",
+        "INJECTION_ENVELOPE": "on",
+        "INJECTION_TRUSTED_HOSTS": "",
+        "INJECTION_CLASSIFIER": "off",
+        "OLLAMA_BASE_URL": "http://172.19.0.1:11434",
+        "DOC_CONVERSION": "on",
+        "ORIGIN_BACKEND": "",
+        "PLAYWRIGHT_ENABLED": "true",
+    }
+    example = set(re.findall(r"(?m)^(?:# )?([A-Z_]+)=", (root / ".env.example").read_text()))
+    assert example == set(passed)
