@@ -10,6 +10,10 @@ project follows [Semantic Versioning](https://semver.org/). The version lives in
 No dependency changed. Minor, because a misspelled or blank injection setting now keeps the protection on, and compose
 reads settings from the shell and `.env`.
 
+**With `docker compose`:** the compose file of this version still starts the 1.2.1 image; its digest follows after the release. Until
+then a misspelled injection setting from the shell or `.env` file still switches the protection off without a message, and `GET /health`
+answers 1.2.1. Check the spelling, or leave the setting out to keep the protection on.
+
 ### Changed
 
 - **Compose takes the common settings from the shell or a `.env` file.** These are the ones in `.env.example`: `INJECTION_DETECTION`,
